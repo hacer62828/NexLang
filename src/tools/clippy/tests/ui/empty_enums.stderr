@@ -1,0 +1,20 @@
+error: enum with no variants
+  --> tests/ui/empty_enums.rs:3:1
+   |
+LL | enum Empty {}
+   | ^^^^^^^^^^^^^
+   |
+   = help: consider using the uninhabited type `!` (never type) or a wrapper around it to introduce a type which can't be instantiated
+   = note: `-D clippy::empty-enums` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::empty_enums)]`
+
+error: enum with no variants
+  --> tests/ui/empty_enums.rs:24:1
+   |
+LL | enum AtMsrv {}
+   | ^^^^^^^^^^^^^^
+   |
+   = help: consider using the uninhabited type `!` (never type) or a wrapper around it to introduce a type which can't be instantiated
+
+error: aborting due to 2 previous errors
+

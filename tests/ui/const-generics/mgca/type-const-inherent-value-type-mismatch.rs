@@ -1,0 +1,22 @@
+// Regression test for https://github.com/rust-lang/rust/issues/152962
+
+//@ revisions: old next
+//@ ignore-compare-mode-next-solver (explicit revisions)
+//@[old] compile-flags: -Znext-solver=coherence
+//@[next] compile-flags: -Znext-solver
+//@ compile-flags: -Zvalidate-mir
+
+#![feature(gca_min_const_items)]
+
+use std::gca;
+
+struct Struct;
+
+impl Struct {
+    const N: usize = gca!("this isn't a usize");
+    //~^ ERROR the constant `"this isn't a usize"` is not of type `usize`
+}
+
+fn f() -> [u8; const { Struct::N }] {}
+
+fn main() {}

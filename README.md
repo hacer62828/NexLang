@@ -1,136 +1,219 @@
 # NexLang
 
-**NexLang is an independent, command-oriented programming language project.** It has its own source syntax, vocabulary, grammar, compiler frontend, and language specification. Source programs use the `.nexl` extension.
+NexLang is a command-oriented programming language with its own source syntax, vocabulary, grammar, and compiler frontend. NexLang source files use the `.nexl` extension.
 
-The goal is to make NexLang a distinct language rather than Rust with renamed keywords. The NexLang frontend parses NexLang source directly; it does not send `.nexl` programs through the Rust parser.
+This README documents the vocabulary the current compiler actually recognizes. It does not list proposed future words as if they were already supported.
 
-> **Language status:** The vocabulary and feature catalogue below describes the language design. Only the implemented subset listed in [Current implementation](#current-implementation) is currently executable by the compiler prototype. Planned vocabulary is not automatically supported by the compiler.
+## Current compiler vocabulary
 
-## Language identity
+The following words and phrases are recognized by the current NexLang compiler. They are grouped by their role in the language.
 
-- **Name:** NexLang
-- **Source extension:** `.nexl`
-- **Compiler frontend:** C++17 prototype
-- **Current backend:** generated C11 compiled by an installed native C compiler
-- **Design direction:** explicit, descriptive, command-oriented syntax with a large, distinctive vocabulary
-- **Grammar:** NexLang-owned; Rust-style source syntax is not accepted
+### Required command prefix
 
-## NexLang vocabulary
-
-This catalogue separates the vocabulary already defined by the language specification from the broader proposed vocabulary areas. A word appearing in the design catalogue does not mean that the current compiler implements it.
-
-### Core command and statement vocabulary
-
-| Word or phrase | Meaning |
+| Word | Purpose |
 |---|---|
-| `when` | Begins a conditional or command-context statement |
-| `local entity` | Identifies the current local program entity/context |
-| `start action` | Starts a named operation |
-| `active text` | Selects a text operation |
-| `result prints` | Sends a text result to output |
-| `create storage` | Declares named storage |
-| `change storage` | Changes a stored value |
+| `when` | Begins a NexLang statement |
+| `local` | Part of the required command prefix |
+| `entity` | Completes the required command prefix |
+
+Every executable statement currently begins with:
+
+```nexl
+when local entity
+```
+
+### General command words
+
+| Word or phrase | Purpose |
+|---|---|
+| `start action` | Begins a named built-in action |
+| `active` | Introduces the action's operation category |
+| `result` | Introduces a result operation or destination |
+| `prints` | Outputs a value |
+| `calculate` | Selects the calculation action |
+| `math` | Selects mathematical evaluation |
+| `stores` | Indicates that a result is stored |
+| `into` | Identifies the destination storage name |
+| `create storage` | Declares storage |
+| `change storage` | Changes an existing stored value |
 | `read storage` | Reads a stored value |
-| `delete storage` | Removes named storage |
-| `kind` | Specifies a value's type |
-| `value` | Supplies a value |
-| `into` | Names a destination |
-| `result stores` | Stores an operation's result |
-| `calculate` | Selects a calculation operation |
-| `active math` | Selects mathematical evaluation |
-| `check value` | Begins a value condition |
-| `then` | Begins the body of a condition |
-| `otherwise` | Selects the alternative condition branch |
-| `during` | Introduces a continuing condition |
-| `repeat action` | Begins a repetition operation |
-| `count` | Supplies a repetition count |
-| `times` | Specifies the number of repetitions |
-| `stop repetition` | Ends the current repetition |
-| `skip repetition` | Skips to the next repetition |
-| `create function` | Declares a function |
-| `start function` | Calls a function |
-| `inputs` | Declares function parameters |
-| `returns` | Declares a function result type |
-| `result returns` | Returns a function result |
-| `create collection` | Declares a collection |
-| `add value` | Adds an item to a collection |
-| `read collection` | Reads a collection item |
-| `remove collection` | Removes a collection item |
-| `import module` | Imports a module |
-| `start module action` | Invokes a module operation |
-| `attempt operation` | Begins an error-handled operation |
-| `detect error` | Selects the error-handling branch |
-| `end condition`, `end repetition`, `end function`, `end class`, `end task`, `end attempt`, `end request` | Close their corresponding blocks |
+| `delete storage` | Deletes a stored value |
+| `kind` | Declares the type of storage |
+| `value` | Introduces a value expression |
 
-### Value types
+### Conditions
 
-| Type | Meaning |
+| Word or phrase | Purpose |
 |---|---|
-| `text` | UTF-8 text |
-| `number` | Signed integer |
-| `decimal` | Floating-point number |
+| `check value` | Begins a condition |
+| `then` | Ends the condition expression and begins its block |
+| `otherwise` | Begins the alternative branch |
+| `end condition` | Ends a condition block |
+| `equal to` | Equality comparison |
+| `equals` | Equality comparison |
+| `not equal to` | Inequality comparison |
+| `less than` | Less-than comparison |
+| `greater than` | Greater-than comparison |
+| `less than or equal to` | Less-than-or-equal comparison |
+| `greater than or equal to` | Greater-than-or-equal comparison |
+
+### Repetitions
+
+| Word or phrase | Purpose |
+|---|---|
+| `repeat action` | Begins a repetition block |
+| `count` | Selects counted repetition |
+| `times` | Ends a repetition count declaration |
+| `during` | Selects condition-based repetition |
+| `end repetition` | Ends a repetition block |
+
+### Functions
+
+| Word or phrase | Purpose |
+|---|---|
+| `create function` | Declares a function |
+| `inputs` | Introduces function parameters |
+| `returns` | Declares the function return type |
+| `result returns` | Returns a value from a function |
+| `start function` | Calls a function |
+| `with values` | Supplies function arguments |
+| `end function` | Ends a function block |
+
+### Modules
+
+| Word or phrase | Purpose |
+|---|---|
+| `import module` | Declares a module import |
+
+The current prototype recognizes the import statement, but module loading and imported module functionality are not implemented yet.
+
+### Built-in value types
+
+| Word | Meaning |
+|---|---|
+| `text` | Text value |
+| `number` | Signed whole-number value |
+| `decimal` | Floating-point value |
 | `flag` | Boolean value |
-| `letter` | One Unicode scalar value |
-| `list` | Ordered collection |
-| `object` | Instance of a declared class |
-| `empty` | No returned value |
+| `empty` | No value |
 
-Boolean literals are `enabled` and `disabled`. Text literals use `##...##`. Comments begin with `!!` and continue to the end of the line.
+### Built-in values
 
-### Mathematical vocabulary
+| Word | Meaning |
+|---|---|
+| `enabled` | Boolean true |
+| `disabled` | Boolean false |
+| `empty` | Empty value |
 
-The current specification defines arithmetic and comparison operations using these spellings:
+### Expression words
 
-- Arithmetic: `+`, `-`, `*`, `/`, `%`, `^`
-- Comparisons: `==`, `!=`, `<`, `>`, `<=`, `>=`
-- Boolean logic: `and`, `or`, `not`
-- Descriptive comparison phrases: `equal to`, `not equal to`, `less than`, `greater than`, `less than or equal to`, `greater than or equal to`
+| Word | Meaning |
+|---|---|
+| `and` | Boolean conjunction |
+| `or` | Boolean disjunction |
+| `not` | Boolean negation |
 
-The expanded vocabulary proposal also reserves word-based names for mathematical concepts, including `inequivalence_operator`, `upperinclusive_operator`, `lowerinclusive_operator`, `conjunctive_operator`, `disjunctive_operator`, `negation_operator`, `exclusive_disjunction_operator`, `cumulative_aggregation_operator`, `multiplicative_aggregation_operator`, `infinite_quantity_operator`, `partial_rate_operator`, `gradient_operator`, and `integral_operator`. These are proposed vocabulary, not currently implemented operators.
+### Operators and symbols
 
-### Expanded vocabulary domains
+| Symbol | Meaning |
+|---|---|
+| `+` | Addition; also joins two text values |
+| `-` | Subtraction or numeric negation |
+| `*` | Multiplication |
+| `/` | Division |
+| `%` | Remainder |
+| `^` | Exponentiation |
+| `==` | Equal |
+| `!=` | Not equal |
+| `<` | Less than |
+| `>` | Greater than |
+| `<=` | Less than or equal |
+| `>=` | Greater than or equal |
+| `(` `)` | Expression grouping, function inputs, and argument lists |
+| `:` | Separates a function parameter name from its type |
+| `,` | Separates function parameters or arguments |
 
-The larger NexLang vocabulary project is intended to define dedicated words and operations across all of these areas:
+### Literal and naming syntax
 
-1. Fundamental instructions
-2. Numerical identifiers
-3. Mathematical operations and operators
-4. Types and representations
-5. Data manipulation
-6. Logic and predicates
-7. Memory and ownership
-8. Files and operating systems
-9. Networking
-10. Concurrency and execution
-11. Error and transaction management
-12. Compiler and metaprogramming
-13. Cryptographic operations
-14. Quantum-computing concepts
-15. Physics operations and quantities
-16. Signal and audio processing
-17. Graphics and rendering
-18. Database operations
-19. Distributed systems
-20. Artificial intelligence operations
-21. Structural vocabulary and block tokens
+| Syntax | Purpose |
+|---|---|
+| `##text##` | Text literal delimiters |
+| `"name"` | Quoted storage, function, module, or parameter name |
+| `!! comment` | Starts a line comment |
+| Integer digits | Whole-number literal |
+| Digits with a decimal point | Decimal literal |
+| Newline | Ends a simple statement |
 
-The intended complexity should come from explicit grammar, meaningful operations, strict type and state rules, and precise semantics—not random filler words. The language is intended to remain capable of producing efficient native executables even if its source syntax is elaborate.
+Words used as variable values are interpreted as storage references unless they are one of the built-in values `enabled`, `disabled`, or `empty`.
 
-## Example program
+## Example programs
+
+### Print text
+
+```nexl
+when local entity start action "print" active text result prints (##"hello sunshine"##)
+```
+
+### Create, calculate, and read storage
 
 ```nexl
 when local entity create storage "score" kind number value (100)
+when local entity start action "calculate" active math result stores ("score" + 25) into "updated_score"
+when local entity read storage "updated_score" result stores into "final_score"
+when local entity start action "print" active text result prints ("final_score")
+```
 
-when local entity start action "calculate" active math result stores ( "score" + 25 ) into "updated_score"
+### Condition
 
-when local entity check value "updated_score" greater than 100 then
-    when local entity start action "print" active text result prints (##"Score increased"##)
+```nexl
+when local entity check value "score" greater than 100 then
+    when local entity start action "print" active text result prints (##"High score"##)
 otherwise
-    when local entity start action "print" active text result prints (##"Score unchanged"##)
+    when local entity start action "print" active text result prints (##"Keep going"##)
 end condition
 ```
 
-## Try the compiler
+### Repetition
+
+```nexl
+when local entity repeat action "message" count 3 times
+    when local entity start action "print" active text result prints (##"NexLang"##)
+end repetition
+```
+
+### Function
+
+```nexl
+when local entity create function "add_values" inputs ("first": number, "second": number) returns number
+    when local entity result returns (first + second)
+end function
+
+when local entity start function "add_values" with values (12, 30) result stores into "sum"
+when local entity start action "print" active text result prints ("sum")
+```
+
+## Current implementation
+
+The current standalone compiler prototype supports:
+
+- NexLang-specific tokenization and parsing
+- The command vocabulary documented above
+- The five built-in types: `text`, `number`, `decimal`, `flag`, and `empty`
+- Printing values
+- Creating, changing, reading, and deleting storage
+- Arithmetic, comparisons, and boolean expressions
+- Conditions with an `otherwise` branch
+- Counted and condition-based repetition
+- Typed function declarations, function calls, and return values
+- Basic name and type checking
+
+The compiler emits C11 as an intermediate backend representation and invokes an installed C compiler to produce a native executable. This is a native compilation path, but it is not yet direct machine-code generation.
+
+### Recognized but not fully implemented
+
+The `import module` statement is parsed, but actual module loading is not implemented. The compiler also does not yet implement arrays, file operations, networking, concurrency, classes, native system access, or explicit memory-management statements.
+
+## Build the compiler
 
 ### Requirements
 
@@ -138,7 +221,7 @@ end condition
 - A C++17 compiler
 - An installed C compiler such as GCC or Clang
 
-### Build
+### Build and test
 
 ```sh
 cmake -S compiler/nexlang_frontend -B build/nexlang
@@ -146,78 +229,34 @@ cmake --build build/nexlang --parallel
 ctest --test-dir build/nexlang --output-on-failure
 ```
 
-### Create and run a program
-
-Create a file named `hello.nexl`:
-
-```nexl
-when local entity start action "print" active text result prints (##"hello sunshine"##)
-```
-
-Compile and run it:
+### Compile a NexLang file
 
 ```sh
 ./build/nexlang/nexlangc hello.nexl -o hello
 ./hello
 ```
 
-Useful compiler options:
+Compiler options:
 
-- `--help` — display command help
-- `--version` — display compiler version
-- `--check` — validate a source file
-- `--emit-c` — emit the generated C backend source
-- `-o` — choose the output executable
-- `--cc clang` — select Clang instead of the default `cc`
-- `CC` — select the C compiler through the environment
+- `--help` — show usage information
+- `--version` — show compiler version
+- `--check` — parse and type-check without producing an executable
+- `--emit-c` — write the generated C backend source
+- `-o PATH` — select the output path
+- `--cc PATH` — select the C compiler
 
-Example programs are available in [examples/](examples/).
+The C compiler defaults to `cc`. It can also be selected with the `CC` environment variable.
 
-## Current implementation
-
-The standalone compiler prototype currently supports:
-
-- Lexing and parsing its NexLang-specific syntax
-- Basic type checking and typed internal representation
-- `text`, `number`, `decimal`, `flag`, and `empty` values
-- Printing and storage creation, modification, reading, and deletion
-- Arithmetic, boolean expressions, and numeric comparisons
-- Conditions and `otherwise` branches
-- Counted and condition-based repetitions
-- Typed functions and function calls
-- Basic compile-time checks for unknown names, duplicate storage, incompatible types, invalid operators, incorrect function arguments, and missing return paths
-
-The prototype emits C11 as a backend intermediate and invokes a native C compiler to create the executable. This is a native compilation path, but it is not yet a direct machine-code or LLVM backend.
-
-### Planned or incomplete features
-
-Arrays and collections, file I/O, networking, tasks and concurrency, classes and objects, native system access, explicit memory management, full module loading, cryptographic operations, quantum-computing concepts, physics operations, signal/audio processing, graphics, databases, distributed systems, and AI-specific operations are design targets. They must not be treated as working compiler features until implemented and tested.
-
-## Project structure
+## Project files
 
 - [Language specification](NEXLANG_LANGUAGE_SPEC.md)
 - [Formal grammar](NEXLANG_GRAMMAR.ebnf)
-- [Compiler implementation and build guide](compiler/nexlang_frontend/README.md)
+- [Compiler build guide](compiler/nexlang_frontend/README.md)
 - [Compiler source](compiler/nexlang_frontend/src/main.cpp)
 - [Example programs](examples/)
-- [VS Code editor support](editors/vscode-nexlang/)
+- [VS Code language support](editors/vscode-nexlang/)
 - [Compiler CI workflow](.github/workflows/nexlang-frontend.yml)
 
-## Compiler architecture
+## Development direction
 
-The current prototype follows this path:
-
-1. NexLang source reader and lexer
-2. NexLang parser and syntax tree
-3. Name resolution and type checking
-4. Typed NexLang intermediate representation
-5. C11 backend emission
-6. Native compilation and linking through GCC, Clang, or another compatible C compiler
-
-The C backend is an implementation detail. Users write NexLang in `.nexl` files, not C or Rust.
-
-## Project direction
-
-NexLang is being developed as its own language and toolchain. Its syntax, grammar, vocabulary, type system, and semantics should be owned by the NexLang project. The inherited Rust compiler/toolchain tree still present in this repository is separate from the standalone NexLang frontend; it is not the implementation of NexLang source parsing.
-
-Retained third-party source code remains subject to its applicable license terms.
+NexLang's vocabulary and grammar will continue to expand as features are implemented. New words should only be added to the supported vocabulary after the lexer, parser, semantic checks, and compiler behavior have been updated and tested.

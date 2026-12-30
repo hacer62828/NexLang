@@ -965,9 +965,37 @@ private:
 typedef struct { int kind; long long integer; double decimal; int flag; const char *text; } NexValue;
 enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4 };
 
+typedef struct NexAllocation {
+    void *memory;
+    struct NexAllocation *next;
+} NexAllocation;
+static NexAllocation *nv_allocations = NULL;
 static void nv_arithmetic_error(const char *message) {
     fprintf(stderr, "NexLang runtime: %s\\n", message);
     exit(1);
+}
+static void nv_release_allocations(void) {
+    NexAllocation *entry = nv_allocations;
+    while (entry) {
+        NexAllocation *next = entry->next;
+        free(entry->memory);
+        free(entry);
+        entry = next;
+    }
+    nv_allocations = NULL;
+}
+static void *nv_allocate(size_t size) {
+    void *memory = malloc(size);
+    if (!memory) nv_arithmetic_error("out of memory");
+    NexAllocation *entry = (NexAllocation *)malloc(sizeof(NexAllocation));
+    if (!entry) {
+        free(memory);
+        nv_arithmetic_error("out of memory");
+    }
+    entry->memory = memory;
+    entry->next = nv_allocations;
+    nv_allocations = entry;
+    return memory;
 }
 static long long nv_checked_add(long long a, long long b) {
     if ((b > 0 && a > LLONG_MAX - b) || (b < 0 && a < LLONG_MIN - b))

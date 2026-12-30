@@ -501,8 +501,8 @@ private:
         if (tryPhrase({"less","than"},"<")) return lastName_;
         if (tryPhrase({"not","equal","to"},"!=")) return lastName_;
         if (takeWord("inequivalence_operator")) return "!=";
-        if (tryPhrase({"greater","than","or","equal","to"},">=")) return lastName_;
-        if (tryPhrase({"less","than","or","equal","to"},"<=")) return lastName_;
+        if (takeWord("upperinclusive_operator")) return ">=";
+        if (takeWord("lowerinclusive_operator")) return "<=";
         if (tryPhrase({"equal","to"},"==")) return lastName_;
         if (takeWord("equals")) return "==";
         fail("expected a comparison phrase");

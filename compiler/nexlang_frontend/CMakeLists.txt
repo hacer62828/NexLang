@@ -18,6 +18,22 @@ add_test(NAME valid_core_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/core.nexl)
 add_test(NAME valid_math_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/math.nexl)
+add_test(NAME valid_word_operators_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/word_operators.nexl)
+add_test(NAME native_word_operators_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/word_operators.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_word_operators_test)
+add_test(NAME native_word_operators_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_word_operators_test
+    "-DEXPECTED=greater-or-equal
+less-or-equal
+not-equal
+enabled
+disabled
+enabled
+enabled"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_word_operators_output PROPERTIES DEPENDS native_word_operators_build)
 add_test(NAME valid_function_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nexl)
 add_test(NAME valid_overflow_runtime_check

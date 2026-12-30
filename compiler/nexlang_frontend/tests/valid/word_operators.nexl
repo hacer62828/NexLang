@@ -1,0 +1,14 @@
+when local entity create storage "score" kind number value (10)
+when local entity check value "score" upperinclusive_operator 10 then
+    when local entity start action "print" active text result prints (##"greater-or-equal"##)
+end condition
+when local entity check value "score" lowerinclusive_operator 10 then
+    when local entity start action "print" active text result prints (##"less-or-equal"##)
+end condition
+when local entity check value "score" inequivalence_operator 11 then
+    when local entity start action "print" active text result prints (##"not-equal"##)
+end condition
+when local entity start action "print" active text result prints (enabled exclusive_disjunction_operator disabled)
+when local entity start action "print" active text result prints (enabled conjunctive_operator disabled)
+when local entity start action "print" active text result prints (enabled disjunctive_operator disabled)
+when local entity start action "print" active text result prints (negational_operator disabled)

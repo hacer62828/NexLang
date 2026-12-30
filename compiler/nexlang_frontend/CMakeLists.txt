@@ -82,3 +82,10 @@ set_tests_properties(native_text_concat_output PROPERTIES DEPENDS native_text_co
 
 add_test(NAME native_empty_function_build
   COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/empty_function.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_empty_function_test)
+
+add_test(NAME native_empty_function_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_empty_function_test
+    -DEXPECTED=Ready
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_empty_function_output PROPERTIES DEPENDS native_empty_function_build)

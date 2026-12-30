@@ -5,6 +5,8 @@ on:
     paths:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
+      - "editors/vscode-nexlang/**"
+      - "editors/vscode-nexlang/**"
       - "**/*.nex"
       - "README.md"
       - "NEXLANG_LANGUAGE_SPEC.md"
@@ -30,6 +32,12 @@ jobs:
         run: cmake --build build/nexlang --parallel
       - name: Run positive and negative syntax tests
         run: ctest --test-dir build/nexlang --output-on-failure
+
+      - name: Validate NexLang editor extension metadata
+        run: |
+          python3 -m json.tool editors/vscode-nexlang/package.json > /dev/null
+          python3 -m json.tool editors/vscode-nexlang/language-configuration.json > /dev/null
+          python3 -m json.tool editors/vscode-nexlang/syntaxes/nexlang.tmLanguage.json > /dev/null
       - name: Compile and execute NexLang examples
         shell: bash
         run: |

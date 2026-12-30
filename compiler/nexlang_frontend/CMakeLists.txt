@@ -22,6 +22,14 @@ add_test(NAME valid_function_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nex)
 add_test(NAME valid_overflow_runtime_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nex)
+add_test(NAME example_hello_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/hello.nex)
+add_test(NAME example_math_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/math.nex)
+add_test(NAME example_functions_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/functions.nex)
+add_test(NAME compiler_help
+  COMMAND nexlangc --help)
 
 foreach(case_name IN ITEMS rust_fn rust_let rust_if rust_type rust_true type_mismatch unknown_storage wrong_function_call conditional_scope too_large_integer)
   add_test(NAME invalid_${case_name}

@@ -1,40 +1,43 @@
 # NexLang
 
-NexLang is a command-oriented programming language project. Its source files use the dedicated `.nex` syntax defined in [NEXLANG_LANGUAGE_SPEC.md](NEXLANG_LANGUAGE_SPEC.md).
+NexLang is a command-oriented programming language with its own .nex source syntax. The project now includes a separate C++17 compiler prototype with a lexer, parser, type checker, and native compilation path.
 
-**NexLang source is not Rust source.** The NexLang frontend has its own lexer and parser, rejects Rust keyword spellings as source-language words, and never falls back to the Rust parser.
+**NexLang source is not Rust source.** The NexLang frontend owns its grammar and parser. Rust keyword spellings are rejected as source-language words, and .nex files are never sent through the Rust parser.
 
-## Current frontend
+## Try the compiler
 
-The first frontend prototype is in [compiler/nexlang_frontend](compiler/nexlang_frontend/README.md). It is written in C++17 and currently checks a documented subset of NexLang:
-
-- Print actions and arithmetic expressions
-- Storage creation, change, reading, and deletion
-- Conditions and repetitions
-- Function declarations and calls
-- Module imports
-- NexLang-specific block endings
-
-The frontend currently validates and parses syntax; it does **not yet** emit native executables. Type checking, the production NexLang intermediate representation, runtime, and native code generation are still planned.
-
-## Build the frontend
-
-Requirements: CMake 3.16+ and a C++17 compiler.
+Requirements: CMake 3.16+, a C++17 compiler, and an installed C compiler such as GCC or Clang.
 
     cmake -S compiler/nexlang_frontend -B build/nexlang
     cmake --build build/nexlang --parallel
-    ctest --test-dir build/nexlang --output-on-failure
 
-Run the checker:
-
-    ./build/nexlang/nexlang-check path/to/program.nex
-
-## Language example
+Create hello.nex:
 
     when local entity start action "print" active text result prints (##"hello sunshine"##)
 
-## Project status and repository note
+Compile it into a native executable:
 
-The NexLang frontend is a new, separate component. The repository still contains a large inherited Rust compiler/toolchain source tree while the project transitions toward its own compiler. That tree has not been rewritten by adding the NexLang frontend, and this README does not claim that it has. Retained third-party source remains subject to its applicable license terms.
+    ./build/nexlang/nexlangc hello.nex -o hello
 
-The immediate development path is to expand the NexLang parser, add semantic/type checks, define the NexLang IR and runtime, and then implement a native backend. Features are marked implemented only when they have passing positive and negative tests.
+Run it:
+
+    ./hello
+
+The compiler supports --check for validation and --emit-c to inspect the generated C backend source. The C compiler can be selected with --cc clang; by default the command is cc.
+
+## Current implemented subset
+
+Print output, typed storage, arithmetic and boolean expressions, comparisons, conditions, repetitions, typed functions, function calls, and basic compile-time name/type checks are implemented in the prototype. The backend emits C11 and invokes a native C compiler to build the executable.
+
+Arrays, file I/O, networking, tasks, classes, system access, and explicit memory-management statements remain planned features. The compiler reports unsupported forms rather than accepting them as if they worked.
+
+## Project files
+
+- [Language specification](NEXLANG_LANGUAGE_SPEC.md)
+- [Compiler implementation and build guide](compiler/nexlang_frontend/README.md)
+- [Compiler source](compiler/nexlang_frontend/src/main.cpp)
+- [Frontend CI](.github/workflows/nexlang-frontend.yml)
+
+## Repository transition
+
+The NexLang compiler is a separate implementation path. The repository still contains the inherited Rust compiler/toolchain source tree; it has not been transformed or removed by this compiler work. The generated C is only a backend intermediate used to produce native executables. It does not make C or Rust the source language users write in .nex files. Retained third-party code remains subject to its applicable license terms.

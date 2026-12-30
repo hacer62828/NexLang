@@ -654,7 +654,10 @@ private:
     }
     Type inferImpl(const ExprPtr& expr, const std::map<std::string, Type>& variables, const Statement& owner) {
         switch (expr->kind) {
-            case ExprKind::Number: return Type::Number;
+            case ExprKind::Number:
+                try { (void)std::stoll(expr->value); }
+                catch (const std::exception&) { fail(owner, "whole-number literal exceeds the supported 64-bit range"); }
+                return Type::Number;
             case ExprKind::Decimal: return Type::Decimal;
             case ExprKind::Text: return Type::Text;
             case ExprKind::Flag: return Type::Flag;
@@ -747,16 +750,52 @@ private:
             }
             case StmtKind::Condition: {
                 if (infer(s.expression, variables, s) != Type::Flag) fail(s, "condition must evaluate to a flag");
-                analyzeBlock(s.body, variables, declarations, returnType, inFunction);
-                analyzeBlock(s.otherwiseBody, variables, declarations, returnType, inFunction);
+                const auto before = variables;
+                auto thenVariables = variables;
+                auto elseVariables = variables;
+                auto thenDeclarations = declarations;
+                auto elseDeclarations = declarations;
+                analyzeBlock(s.body, thenVariables, thenDeclarations, returnType, inFunction);
+                analyzeBlock(s.otherwiseBody, elseVariables, elseDeclarations, returnType, inFunction);
+                // Only names that existed before the branch can remain visible afterward.
+                // A deletion on either possible path makes that storage unsafe to use.
+                for (const auto& entry : before) {
+                    const auto thenIt = thenVariables.find(entry.first);
+                    const auto elseIt = elseVariables.find(entry.first);
+                    if (thenIt == thenVariables.end() || elseIt == elseVariables.end() ||
+                        thenIt->second == Type::Invalid || elseIt->second == Type::Invalid)
+                        variables[entry.first] = Type::Invalid;
+                }
+                declarations.insert(thenDeclarations.begin(), thenDeclarations.end());
+                declarations.insert(elseDeclarations.begin(), elseDeclarations.end());
                 break;
             }
             case StmtKind::RepeatCount:
                 if (infer(s.expression, variables, s) != Type::Number) fail(s, "repetition count must be a whole number");
-                analyzeBlock(s.body, variables, declarations, returnType, inFunction); break;
+                {
+                    auto loopVariables = variables;
+                    auto loopDeclarations = declarations;
+                    analyzeBlock(s.body, loopVariables, loopDeclarations, returnType, inFunction);
+                    for (const auto& entry : variables) {
+                        auto it = loopVariables.find(entry.first);
+                        if (it == loopVariables.end() || it->second == Type::Invalid) variables[entry.first] = Type::Invalid;
+                    }
+                    declarations.insert(loopDeclarations.begin(), loopDeclarations.end());
+                }
+                break;
             case StmtKind::RepeatDuring:
                 if (infer(s.expression, variables, s) != Type::Flag) fail(s, "during condition must evaluate to a flag");
-                analyzeBlock(s.body, variables, declarations, returnType, inFunction); break;
+                {
+                    auto loopVariables = variables;
+                    auto loopDeclarations = declarations;
+                    analyzeBlock(s.body, loopVariables, loopDeclarations, returnType, inFunction);
+                    for (const auto& entry : variables) {
+                        auto it = loopVariables.find(entry.first);
+                        if (it == loopVariables.end() || it->second == Type::Invalid) variables[entry.first] = Type::Invalid;
+                    }
+                    declarations.insert(loopDeclarations.begin(), loopDeclarations.end());
+                }
+                break;
             case StmtKind::Function: break;
             case StmtKind::Return: {
                 if (!inFunction) fail(s, "result returns can only appear inside a function");
@@ -1045,9 +1084,11 @@ static void nv_print(NexValue x) {
                 out << "\n"; break;
             case StmtKind::RepeatCount: {
                 const auto id = loopId_++;
+                indent(out,depth); out << "{ long long _nex_limit_" << id << " = nv_count(" << emitExpression(s.expression,parameters) << ");\n";
                 indent(out,depth); out << "for (long long _nex_loop_" << id << " = 0; _nex_loop_" << id
-                    << " < nv_count(" << emitExpression(s.expression,parameters) << "); ++_nex_loop_" << id << ") {\n";
-                emitBlock(out,s.body,depth+1,parameters); indent(out,depth); out << "}\n"; break;
+                    << " < _nex_limit_" << id << "; ++_nex_loop_" << id << ") {\n";
+                emitBlock(out,s.body,depth+1,parameters); indent(out,depth); out << "}\n";
+                indent(out,depth); out << "}\n"; break;
             }
             case StmtKind::RepeatDuring:
                 indent(out,depth); out << "while (nv_truth(" << emitExpression(s.expression,parameters) << ")) {\n";

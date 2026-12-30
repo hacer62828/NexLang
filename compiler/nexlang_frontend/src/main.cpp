@@ -132,7 +132,7 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Dynamic, Invalid };
+enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Connection, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -142,6 +142,7 @@ std::string typeName(Type type) {
         case Type::Empty: return "empty";
         case Type::List: return "list";
         case Type::File: return "file";
+        case Type::Connection: return "connection";
         case Type::Dynamic: return "raw";
         case Type::Invalid: return "invalid";
     }
@@ -156,6 +157,7 @@ Type parseType(const Token& token) {
     if (token.value == "empty" || token.value == "emptyval") return Type::Empty;
     if (token.value == "listval") return Type::List;
     if (token.value == "fileval") return Type::File;
+    if (token.value == "connectionval") return Type::Connection;
     if (token.value == "rawval") return Type::Dynamic;
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
@@ -179,7 +181,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -388,6 +390,24 @@ public:
         }
         if (takeWord("countvals")) {
             Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("linkup")) {
+            Statement s = base(StmtKind::LinkUp); requireWord("values"); s.arguments = readList();
+            if (s.arguments.size() != 2) fail("linkup expects a host and a port");
+            requireWord("result"); requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("sendpacket") || takeWord("askserver")) {
+            Statement s = base(StmtKind::SendPacket); s.name = readName(); requireWord("value");
+            s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (takeWord("catchpacket") || takeWord("answerback")) {
+            Statement s = base(StmtKind::CatchPacket); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("linkdown")) { Statement s = base(StmtKind::LinkDown); s.name = readName(); ensureEnd(); return s; }
+        if (takeWord("checklink")) {
+            Statement s = base(StmtKind::CheckLink); s.name = readName(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
         }
         if (takeWord("openfile")) {
@@ -948,6 +968,23 @@ private:
             case StmtKind::FileErase:
                 if (infer(s.expression, variables, s) != Type::Text) fail(s, "erasefile path must be text");
                 break;
+            case StmtKind::LinkUp:
+                if (s.arguments.size() != 2 || infer(s.arguments[0], variables, s) != Type::Text ||
+                    !numeric(infer(s.arguments[1], variables, s))) fail(s, "linkup requires a text host and numeric port");
+                assign(s.action, Type::Connection, variables, declarations, s, true); break;
+            case StmtKind::SendPacket:
+                if (requireVariable(s.name, variables, s) != Type::Connection) fail(s, "sendpacket requires a connection handle");
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "sendpacket requires text payload");
+                break;
+            case StmtKind::CatchPacket:
+                if (requireVariable(s.name, variables, s) != Type::Connection) fail(s, "catchpacket requires a connection handle");
+                assign(s.action, Type::Text, variables, declarations, s, true); break;
+            case StmtKind::LinkDown:
+                if (requireVariable(s.name, variables, s) != Type::Connection) fail(s, "linkdown requires a connection handle");
+                variables[s.name] = Type::Invalid; break;
+            case StmtKind::CheckLink:
+                if (requireVariable(s.name, variables, s) != Type::Connection) fail(s, "checklink requires a connection handle");
+                assign(s.action, Type::Flag, variables, declarations, s, true); break;
             case StmtKind::Attempt: {
                 const auto before = variables;
                 auto attemptVariables = variables;
@@ -1208,17 +1245,32 @@ private:
     std::size_t errorScopeId_ = 0;
     static std::string runtime() {
         return R"C(
+#define _POSIX_C_SOURCE 200112L
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <limits.h>
 #include <setjmp.h>
+#include <stdint.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+typedef SOCKET NexSocket;
+#define NV_INVALID_SOCKET INVALID_SOCKET
+#else
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <unistd.h>
+typedef int NexSocket;
+#define NV_INVALID_SOCKET (-1)
+#endif
 
 typedef struct NexList NexList;
-typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; FILE *file; } NexValue;
+typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; FILE *file; NexSocket socket_handle; } NexValue;
 struct NexList { size_t length; size_t capacity; NexValue *items; };
-enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6 };
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7 };
 typedef struct NexErrorFrame { jmp_buf environment; struct NexErrorFrame *previous; } NexErrorFrame;
 static NexErrorFrame *nv_active_error_frame = NULL;
 static char nv_last_error[1024] = "";
@@ -1280,31 +1332,105 @@ static long long nv_checked_mul(long long a, long long b) {
     }
     return a * b;
 }
-static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL,NULL,NULL}; return v; }
-static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL,NULL,NULL}; return v; }
-static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL,NULL,NULL}; return v; }
+static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
+static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
+static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
 static NexValue nv_checked_decimal(double x) {
     if (!isfinite(x)) nv_arithmetic_error("decimal operation produced a non-finite value");
     return nv_decimal(x);
 }
-static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL,NULL}; return v; }
-static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL,NULL}; return v; }
+static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
+static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL,NULL,NV_INVALID_SOCKET}; return v; }
 static void nv_raise_failure(NexValue message) {
     if (message.kind != NV_TEXT) nv_arithmetic_error("raisefail requires a text message");
     nv_arithmetic_error(message.text);
 }
 static NexValue nv_list(void) {
-    NexValue value = {NV_LIST,0,0.0,0,NULL,NULL,NULL};
+    NexValue value = {NV_LIST,0,0.0,0,NULL,NULL,NULL,NV_INVALID_SOCKET};
     value.list = (NexList *)nv_allocate(sizeof(NexList));
     value.list->length = 0; value.list->capacity = 4;
     value.list->items = (NexValue *)nv_allocate(value.list->capacity * sizeof(NexValue));
     return value;
 }
+static void nv_socket_startup(void) {
+#ifdef _WIN32
+    static int started = 0;
+    if (!started) { WSADATA data; if (WSAStartup(MAKEWORD(2,2), &data) != 0) nv_arithmetic_error("network startup failed"); started = 1; }
+#endif
+}
+static NexValue nv_linkup(NexValue host, NexValue port) {
+    if (host.kind != NV_TEXT || (port.kind != NV_NUMBER && port.kind != NV_DECIMAL)) nv_arithmetic_error("linkup requires text host and numeric port");
+    const double port_value = nv_as_decimal(port);
+    if (!isfinite(port_value) || port_value < 1 || port_value > 65535 || floor(port_value) != port_value) nv_arithmetic_error("linkup port must be a whole number from 1 to 65535");
+    nv_socket_startup();
+    char service[16]; snprintf(service, sizeof(service), "%u", (unsigned int)port_value);
+    struct addrinfo hints; memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC; hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *addresses = NULL;
+    if (getaddrinfo(host.text, service, &hints, &addresses) != 0) nv_arithmetic_error("linkup could not resolve host");
+    NexSocket connected = NV_INVALID_SOCKET;
+    for (struct addrinfo *entry = addresses; entry; entry = entry->ai_next) {
+        NexSocket candidate = socket(entry->ai_family, entry->ai_socktype, entry->ai_protocol);
+        if (candidate == NV_INVALID_SOCKET) continue;
+        if (connect(candidate, entry->ai_addr, (int)entry->ai_addrlen) == 0) { connected = candidate; break; }
+#ifdef _WIN32
+        closesocket(candidate);
+#else
+        close(candidate);
+#endif
+    }
+    freeaddrinfo(addresses);
+    if (connected == NV_INVALID_SOCKET) nv_arithmetic_error("linkup could not establish connection");
+    NexValue value = {NV_CONNECTION,0,0.0,0,NULL,NULL,NULL,connected};
+    return value;
+}
+static void nv_sendpacket(NexValue connection, NexValue payload) {
+    if (connection.kind != NV_CONNECTION || connection.socket_handle == NV_INVALID_SOCKET) nv_arithmetic_error("sendpacket received an invalid connection");
+    if (payload.kind != NV_TEXT) nv_arithmetic_error("sendpacket requires text payload");
+    const char *data = payload.text ? payload.text : "";
+    size_t left = strlen(data);
+    while (left) {
+#ifdef _WIN32
+        int sent = send(connection.socket_handle, data, (int)(left > INT_MAX ? INT_MAX : left), 0);
+#else
+        ssize_t sent = send(connection.socket_handle, data, left, 0);
+#endif
+        if (sent <= 0) nv_arithmetic_error("sendpacket failed");
+        data += sent; left -= (size_t)sent;
+    }
+}
+static NexValue nv_catchpacket(NexValue connection) {
+    if (connection.kind != NV_CONNECTION || connection.socket_handle == NV_INVALID_SOCKET) nv_arithmetic_error("catchpacket received an invalid connection");
+    char buffer[4096];
+#ifdef _WIN32
+    int received = recv(connection.socket_handle, buffer, (int)sizeof(buffer) - 1, 0);
+#else
+    ssize_t received = recv(connection.socket_handle, buffer, sizeof(buffer) - 1, 0);
+#endif
+    if (received < 0) nv_arithmetic_error("catchpacket failed");
+    if (received == 0) return nv_text("");
+    char *copy = (char *)nv_allocate((size_t)received + 1);
+    memcpy(copy, buffer, (size_t)received); copy[received] = '\0';
+    return nv_text(copy);
+}
+static void nv_linkdown(NexValue connection) {
+    if (connection.kind != NV_CONNECTION || connection.socket_handle == NV_INVALID_SOCKET) nv_arithmetic_error("linkdown received an invalid connection");
+#ifdef _WIN32
+    if (closesocket(connection.socket_handle) != 0) nv_arithmetic_error("linkdown failed");
+#else
+    if (close(connection.socket_handle) != 0) nv_arithmetic_error("linkdown failed");
+#endif
+}
+static NexValue nv_checklink(NexValue connection) {
+    if (connection.kind != NV_CONNECTION || connection.socket_handle == NV_INVALID_SOCKET) return nv_flag(0);
+    struct sockaddr_storage peer; socklen_t length = (socklen_t)sizeof(peer);
+    return nv_flag(getpeername(connection.socket_handle, (struct sockaddr *)&peer, &length) == 0);
+}
 static NexValue nv_file_open(NexValue path, const char *mode) {
     if (path.kind != NV_TEXT) nv_arithmetic_error("file path must be text");
     FILE *stream = fopen(path.text, mode);
     if (!stream) nv_arithmetic_error("could not open requested file");
-    NexValue value = {NV_FILE,0,0.0,0,NULL,NULL,stream};
+    NexValue value = {NV_FILE,0,0.0,0,NULL,NULL,stream,NV_INVALID_SOCKET};
     return value;
 }
 static void nv_file_write(NexValue handle, NexValue content) {
@@ -1635,6 +1761,16 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << "nv_file_close(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
             case StmtKind::FileErase:
                 indent(out,depth); out << "nv_file_erase(" << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::LinkUp:
+                indent(out,depth); out << var(s.action) << " = nv_linkup(" << emitExpression(s.arguments[0],parameters) << ", " << emitExpression(s.arguments[1],parameters) << ");\n"; break;
+            case StmtKind::SendPacket:
+                indent(out,depth); out << "nv_sendpacket(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::CatchPacket:
+                indent(out,depth); out << var(s.action) << " = nv_catchpacket(" << var(s.name) << ");\n"; break;
+            case StmtKind::LinkDown:
+                indent(out,depth); out << "nv_linkdown(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
+            case StmtKind::CheckLink:
+                indent(out,depth); out << var(s.action) << " = nv_checklink(" << var(s.name) << ");\n"; break;
             case StmtKind::Attempt: {
                 const auto id = errorScopeId_++;
                 const auto frame = "_nex_error_frame_" + std::to_string(id);
@@ -1797,7 +1933,12 @@ int main(int argc, char** argv) {
         if (!writeFile(temporaryC,generatedC)) throw Error("cannot write temporary C file '" + temporaryC + "'");
         const std::string command = shellQuote(cCompiler) + " -std=c11 -O2 " + shellQuote(temporaryC) +
                                     " -lm -o " + shellQuote(outputPath);
-        const int status = std::system(command.c_str());
+        #ifdef _WIN32
+        const std::string fullCommand = command + " -lws2_32";
+        #else
+        const std::string fullCommand = command;
+        #endif
+        const int status = std::system(fullCommand.c_str());
         if (status != 0) {
             std::cerr << "nexlangc: native backend failed; generated C was kept at " << temporaryC << "\n";
             return status == -1 ? 2 : 1;

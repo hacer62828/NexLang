@@ -1,0 +1,6 @@
+when local entity linkup values (##"127.0.0.1"##, 1) result stores into "connection"
+when local entity sendpacket "connection" value (##"request"##)
+when local entity catchpacket "connection" result stores into "response"
+when local entity sayforth ("response")
+when local entity checklink "connection" result stores into "connected"
+when local entity linkdown "connection"

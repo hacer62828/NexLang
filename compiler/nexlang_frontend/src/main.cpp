@@ -351,7 +351,9 @@ public:
         if (phrase({"start","function"})) {
             Statement s = base(StmtKind::FunctionCall);
             s.name = readName(); requireWord("with"); requireWord("values"); s.arguments = readList();
-            requireWord("result"); requireWord("stores"); requireWord("into"); s.action = readName();
+            if (takeWord("result")) {
+                requireWord("stores"); requireWord("into"); s.action = readName();
+            }
             ensureEnd(); return s;
         }
         if (phrase({"import","module"})) {
@@ -823,8 +825,12 @@ private:
                     if (!compatible(actual, function.parameters[i].type))
                         fail(s, "input " + std::to_string(i + 1) + " to '" + s.name + "' must be " + typeName(function.parameters[i].type));
                 }
-                if (function.returnType == Type::Empty) fail(s, "empty functions cannot store a result");
-                assign(s.action, function.returnType, variables, declarations, s, true);
+                if (function.returnType == Type::Empty) {
+                    if (!s.action.empty()) fail(s, "empty functions must be started without a result destination");
+                } else {
+                    if (s.action.empty()) fail(s, "non-empty functions require a result destination");
+                    assign(s.action, function.returnType, variables, declarations, s, true);
+                }
                 break;
             }
             case StmtKind::Import:
@@ -1178,7 +1184,9 @@ static void nv_print(NexValue x) {
             case StmtKind::Return:
                 indent(out,depth); out << "return " << emitExpression(s.expression,parameters) << ";\n"; break;
             case StmtKind::FunctionCall: {
-                indent(out,depth); out << var(s.action) << " = fn_" << hexName(s.name) << "(";
+                indent(out,depth);
+                if (!s.action.empty()) out << var(s.action) << " = ";
+                out << "fn_" << hexName(s.name) << "(";
                 for (std::size_t i = 0; i < s.arguments.size(); ++i) {
                     if (i) out << ", ";
                     out << emitExpression(s.arguments[i],parameters);

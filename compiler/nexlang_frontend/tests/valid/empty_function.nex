@@ -1,5 +1,0 @@
-when local entity create function "announce" inputs () returns empty
-    when local entity start action "print" active text result prints (##"Ready"##)
-    when local entity result returns empty
-end function
-when local entity start function "announce" with values ()

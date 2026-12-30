@@ -592,7 +592,6 @@ struct IRStatement {
     Type declaredType = Type::Empty;
     IRExpressionPtr expression;
     std::vector<IRExpressionPtr> arguments;
-    std::vector<Statement> unusedSourceShape;
     std::vector<IRStatement> body, otherwiseBody;
 };
 struct IRFunction {
@@ -762,6 +761,7 @@ private:
             case StmtKind::Return: {
                 if (!inFunction) fail(s, "result returns can only appear inside a function");
                 const auto actual = s.expression->kind == ExprKind::Empty ? Type::Empty : infer(s.expression, variables, s);
+                if (s.expression->kind == ExprKind::Empty) s.expression->inferredType = Type::Empty;
                 if (!compatible(actual, returnType)) fail(s, "function must return " + typeName(returnType) + ", not " + typeName(actual));
                 break;
             }

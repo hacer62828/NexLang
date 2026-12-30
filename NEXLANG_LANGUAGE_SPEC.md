@@ -1,6 +1,6 @@
 # NexLang Language Specification
-Version: 0.1-draft
-Status: Language design; not yet implemented by the compiler.
+Version: 0.2-draft
+Status: NexLang language design with an initial strict C++ frontend syntax checker for a documented subset.
 
 ## 1. Design goals
 
@@ -14,18 +14,18 @@ This document defines the intended language. It does not claim that the current 
 - Identifiers use letters, digits, and underscores; they cannot begin with a digit.
 - Text literals use `##...##`.
 - Number literals are decimal integers or floating-point values.
-- Boolean literals are `true` and `false`.
+- Boolean literals are `enabled` and `disabled`.
 - Parentheses group expressions; square brackets delimit collection values.
 - A newline ends a simple statement. Block statements end with their matching `end ...` phrase.
-- Comments begin with `//` and continue to the end of the line.
+- Comments begin with `!!` and continue to the end of the line.
 - Names in quotation marks identify storage, functions, modules, tasks, files, classes, and objects. Bare identifiers are used for local parameter names in expressions.
 
 ## 3. Program and statement structure
 
-Every executable statement begins with the explicit program context:
+Every executable statement begins with the NexLang-specific command context:
 
 ```nex
-if local entity ...
+when local entity ...
 ```
 
 A program is a sequence of statements. A block contains statements and ends with a matching terminator.
@@ -33,10 +33,33 @@ A program is a sequence of statements. A block contains statements and ends with
 Examples:
 
 ```nex
-if local entity start action "print" active text result prints (##"hello sunshine"##)
+when local entity start action "print" active text result prints (##"hello sunshine"##)
 
-if local entity create storage "score" type number value (100)
+when local entity create storage "score" kind number value (100)
 ```
+
+
+
+## 3.1 Strict NexLang source boundary
+
+A `.nex` file is parsed only as NexLang. The frontend does not fall back to Rust parsing, translate Rust source automatically, or accept Rust-style declarations.
+
+The command prefix is `when local entity`, not a Rust-style conditional. The previous draft's overlapping words have been replaced:
+
+| Earlier draft spelling | NexLang spelling |
+|---|---|
+| `if` | `when` |
+| `type` | `kind` |
+| `while` | `during` |
+| `true` | `enabled` |
+| `false` | `disabled` |
+| `else` | `otherwise` |
+
+Rust keyword spellings are rejected as source-language words, including strict, reserved, and weak keyword spellings documented by the Rust Reference. This includes `fn`, `let`, `mut`, `pub`, `struct`, `enum`, `impl`, `trait`, `use`, `mod`, `crate`, `match`, `loop`, `return`, `unsafe`, and the overlapping words listed above. NexLang commands and values use their own spellings instead.
+
+A matching spelling inside a quoted name or a `##...##` text literal is data, not a command or keyword. For example, a string may contain the characters `fn` without becoming a Rust function declaration.
+
+The standalone frontend introduced for v0.1 enforces this boundary while parsing its implemented subset. Unsupported NexLang features are reported as unsupported; they are not delegated to another language parser.
 
 ## 4. Types and values
 
@@ -56,19 +79,19 @@ Built-in types:
 Examples:
 
 ```nex
-if local entity create storage "username" type text value (##"hacer62828"##)
-if local entity create storage "count" type number value (12)
-if local entity create storage "ratio" type decimal value (2.5)
-if local entity create storage "enabled" type flag value (true)
+when local entity create storage "username" kind text value (##"hacer62828"##)
+when local entity create storage "count" kind number value (12)
+when local entity create storage "ratio" kind decimal value (2.5)
+when local entity create storage "enabled" kind flag value (enabled)
 ```
 
 ## 5. Variables and storage
 
 ```nex
-if local entity create storage "score" type number value (100)
-if local entity change storage "score" value (250)
-if local entity read storage "score" result stores into "current_score"
-if local entity delete storage "score"
+when local entity create storage "score" kind number value (100)
+when local entity change storage "score" value (250)
+when local entity read storage "score" result stores into "current_score"
+when local entity delete storage "score"
 ```
 
 Storage names are unique within their scope. Reading an unknown name, assigning an incompatible type, or using a deleted value is a compile-time error where statically detectable.
@@ -76,8 +99,8 @@ Storage names are unique within their scope. Reading an unknown name, assigning 
 ## 6. Text and output
 
 ```nex
-if local entity start action "print" active text result prints (##"hello sunshine"##)
-if local entity start action "print" active text result prints ("username")
+when local entity start action "print" active text result prints (##"hello sunshine"##)
+when local entity start action "print" active text result prints ("username")
 ```
 
 The first example prints a text literal. The second prints the value stored under the name `username`. Implementations must distinguish literals from storage references unambiguously; the compiler specification will reserve quoted names for storage references in expression positions.
@@ -101,8 +124,8 @@ Supported operators:
 | `and`, `or`, `not` | Boolean logic |
 
 ```nex
-if local entity start action "calculate" active math result stores (20 + 30) into "total"
-if local entity start action "calculate" active math result stores (100 / 5) into "answer"
+when local entity start action "calculate" active math result stores (20 + 30) into "total"
+when local entity start action "calculate" active math result stores (100 / 5) into "answer"
 ```
 
 Expressions follow conventional precedence: parentheses, exponentiation, multiplication/division/remainder, addition/subtraction, comparisons, `not`, `and`, then `or`. Division by zero produces a runtime error.
@@ -110,10 +133,10 @@ Expressions follow conventional precedence: parentheses, exponentiation, multipl
 ## 8. Conditions and logic
 
 ```nex
-if local entity check value "score" greater than 100 then
-    if local entity start action "print" active text result prints (##"High score!"##)
+when local entity check value "score" greater than 100 then
+    when local entity start action "print" active text result prints (##"High score!"##)
 otherwise
-    if local entity start action "print" active text result prints (##"Keep going!"##)
+    when local entity start action "print" active text result prints (##"Keep going!"##)
 end condition
 ```
 
@@ -124,34 +147,34 @@ Comparison phrases include `equal to`, `not equal to`, `less than`, `greater tha
 Counted loop:
 
 ```nex
-if local entity repeat action "print" count 5 times
-    if local entity start action "print" active text result prints (##"NexLang!"##)
+when local entity repeat action "print" count 5 times
+    when local entity start action "print" active text result prints (##"NexLang!"##)
 end repetition
 ```
 
 Conditional loop:
 
 ```nex
-if local entity repeat action "monitor" while value "running" equals true
-    if local entity start action "print" active text result prints (##"Running"##)
+when local entity repeat action "monitor" during value "running" equals enabled
+    when local entity start action "print" active text result prints (##"Running"##)
 end repetition
 ```
 
 Loop control:
 
 ```nex
-if local entity stop repetition
-if local entity skip repetition
+when local entity stop repetition
+when local entity skip repetition
 ```
 
 ## 10. Functions
 
 ```nex
-if local entity create function "calculate" inputs ("a": number, "b": number) returns number
-    if local entity result returns (a + b)
+when local entity create function "calculate" inputs ("a": number, "b": number) returns number
+    when local entity result returns (a + b)
 end function
 
-if local entity start function "calculate" with values (20, 30) result stores into "total"
+when local entity start function "calculate" with values (20, 30) result stores into "total"
 ```
 
 Functions have typed parameters and a declared return type. A function declared as returning `empty` does not return a value. Every reachable path in a non-empty function must return a compatible value.
@@ -159,26 +182,26 @@ Functions have typed parameters and a declared return type. A function declared 
 ## 11. Arrays and collections
 
 ```nex
-if local entity create collection "players" type text values [
+when local entity create collection "players" kind text values [
     ##"Alex"##,
     ##"Sam"##,
     ##"Jordan"##
 ]
 
-if local entity add value (##"Taylor"##) into collection "players"
-if local entity read collection "players" index (0) result stores into "player"
-if local entity remove collection "players" index (1)
+when local entity add value (##"Taylor"##) into collection "players"
+when local entity read collection "players" index (0) result stores into "player"
+when local entity remove collection "players" index (1)
 ```
 
-Collections are ordered and zero-indexed. Indexing outside the collection bounds produces a runtime error. Collection element types are consistent unless an explicitly declared variant type is added in a future version.
+Collections are ordered and zero-indexed. Indexing outside the collection bounds produces a runtime error. Collection element types are consistent unless an explicitly declared variant kind is added in a future version.
 
 ## 12. File operations
 
 ```nex
-if local entity start action "file" active create path (##"notes.txt"##)
-if local entity start action "file" active write content (##"Hello!"##) into path (##"notes.txt"##)
-if local entity start action "file" active read path (##"notes.txt"##) result stores into "file_content"
-if local entity start action "file" active delete path (##"notes.txt"##)
+when local entity start action "file" active create path (##"notes.txt"##)
+when local entity start action "file" active write content (##"Hello!"##) into path (##"notes.txt"##)
+when local entity start action "file" active read path (##"notes.txt"##) result stores into "file_content"
+when local entity start action "file" active delete path (##"notes.txt"##)
 ```
 
 File operations can fail due to permissions, missing paths, or I/O errors and therefore participate in error handling. File access is restricted to the permissions granted to the program.
@@ -186,10 +209,10 @@ File operations can fail due to permissions, missing paths, or I/O errors and th
 ## 13. Error handling
 
 ```nex
-if local entity attempt operation
-    if local entity start action "file" active read path (##"notes.txt"##) result stores into "contents"
-if local entity detect error then
-    if local entity start action "print" active text result prints (##"File could not be read"##)
+when local entity attempt operation
+    when local entity start action "file" active read path (##"notes.txt"##) result stores into "contents"
+when local entity detect error then
+    when local entity start action "print" active text result prints (##"File could not be read"##)
 end attempt
 ```
 
@@ -198,14 +221,14 @@ Errors carry a category and message. A future revision will define typed error v
 ## 14. Modules and imports
 
 ```nex
-if local entity import module "math"
-if local entity import module "network"
+when local entity import module "math"
+when local entity import module "network"
 ```
 
 Qualified module actions:
 
 ```nex
-if local entity start module action "math.calculate" with values (10, 20) result stores into "answer"
+when local entity start module action "math.calculate" with values (10, 20) result stores into "answer"
 ```
 
 Modules expose explicitly declared public functions, types, and constants. Import cycles and missing modules are diagnosed by the compiler.
@@ -213,8 +236,8 @@ Modules expose explicitly declared public functions, types, and constants. Impor
 ## 15. Native system access
 
 ```nex
-if local entity request system access "process" permission "execute"
-if local entity start system action "process" active launch program (##"example"##) result stores into "process"
+when local entity request system access "process" permission "execute"
+when local entity start system action "process" active launch program (##"example"##) result stores into "process"
 ```
 
 System access is capability-based: a program must request a specific permission, and the runtime or operating system may deny it. Native calls with memory-unsafe behavior require an explicitly marked unsafe block in a future grammar revision. Programs must not gain unrestricted system access by default.
@@ -222,11 +245,11 @@ System access is capability-based: a program must request a specific permission,
 ## 16. Concurrency
 
 ```nex
-if local entity create task "background_work" active concurrent
-    if local entity start action "calculate" active math result stores (100 * 200) into "answer"
+when local entity create task "background_work" active concurrent
+    when local entity start action "calculate" active math result stores (100 * 200) into "answer"
 end task
 
-if local entity wait for task "background_work" result stores into "completed"
+when local entity wait for task "background_work" result stores into "completed"
 ```
 
 Tasks execute independently. Shared mutable data requires synchronization. The language will define task cancellation, failure propagation, and memory visibility before concurrency is considered stable.
@@ -234,7 +257,7 @@ Tasks execute independently. Shared mutable data requires synchronization. The l
 ## 17. Networking
 
 ```nex
-if local entity start action "network" active request
+when local entity start action "network" active request
     method "GET"
     address (##"https://example.com"##)
     result stores into "response"
@@ -246,9 +269,9 @@ Planned network operations include opening and closing connections, sending and 
 ## 18. Memory management
 
 ```nex
-if local entity allocate memory "buffer" type number size (1024)
-if local entity access memory "buffer" index (0) result stores into "value"
-if local entity release memory "buffer"
+when local entity allocate memory "buffer" kind number size (1024)
+when local entity access memory "buffer" index (0) result stores into "value"
+when local entity release memory "buffer"
 ```
 
 The intended default is memory-safe automatic management. Explicit allocation and release are advanced operations with ownership and lifetime checks. Raw pointer access, if supported, will require an explicit unsafe region and documented invariants.
@@ -256,18 +279,18 @@ The intended default is memory-safe automatic management. Explicit allocation an
 ## 19. Classes and objects
 
 ```nex
-if local entity create class "Player"
-    if local entity create property "name" type text
-    if local entity create property "score" type number
+when local entity create class "Player"
+    when local entity create property "name" kind text
+    when local entity create property "score" kind number
 
-    if local entity create function "show_score" inputs () returns empty
-        if local entity start action "print" active text result prints (##"Player score"##)
-        if local entity result returns empty
+    when local entity create function "show_score" inputs () returns empty
+        when local entity start action "print" active text result prints (##"Player score"##)
+        when local entity result returns empty
     end function
 end class
 
-if local entity create object "player_one" from class "Player"
-if local entity change object "player_one" property "score" value (500)
+when local entity create object "player_one" from class "Player"
+when local entity change object "player_one" property "score" value (500)
 ```
 
 Classes define properties and functions. Objects are instances of classes. Visibility, inheritance, interfaces, constructors, and method dispatch require further specification before implementation.
@@ -290,16 +313,18 @@ The intended NexLang compiler pipeline is:
 
 1. Source reader and lexer for NexLang tokens.
 2. NexLang parser producing a NexLang-specific syntax tree.
-3. Name resolution and type checking.
+3. Name resolution and kind checking.
 4. Lowering into a NexLang-owned intermediate representation.
 5. Optimization passes over that representation.
 6. Native code generation through a documented backend interface.
 7. Linking and executable production.
 
-The parser must not accept Rust source grammar as NexLang syntax. The compiler implementation may temporarily use existing tools or components while being replaced, but any retained third-party code remains subject to its applicable license terms.
+The parser must not accept Rust source grammar as NexLang syntax. The compiler implementation may temporarily use existing tools or components during being replaced, but any retained third-party code remains subject to its applicable license terms.
 
 ## 22. Implementation status
 
-All syntax in this document is a design proposal. The existing repository is still largely the Rust compiler and Rust toolchain source tree. This specification does not itself replace those components or make the repository independent of Rust.
+The repository now includes a separate C++17 NexLang frontend prototype at `compiler/nexlang_frontend/`. It has its own lexer and recursive-descent parser and rejects Rust keyword spellings in source tokens. The initial implemented subset covers print actions, storage creation/change/read/delete, arithmetic expressions, conditions, counted and duration-based repetitions, function declarations/calls, module imports, and block terminators. Positive and negative syntax fixtures are run through CTest.
 
-Implementation should proceed incrementally: lexer, parser, syntax tests, typed values, expressions, control flow, functions, intermediate representation, and native backend. Each feature must have positive and negative tests before being marked implemented.
+This frontend is a syntax checker and parser prototype, not yet a full compiler: it does not yet perform complete name resolution or type checking, build the production NexLang intermediate representation, emit native machine code, or link executables. File operations, networking, tasks, classes, low-level memory operations, and the remaining designed features still need parser and semantic implementation.
+
+The repository root still contains the original Rust compiler/toolchain tree. Adding the NexLang frontend does not transform that entire tree or remove its third-party licensing obligations. The frontend does not use the Rust lexer or Rust parser, and `.nex` source does not accept Rust grammar. The next milestones are AST/IR design, semantic checks, runtime design, and a native backend, with tests for every supported construct and every rejected Rust-style construct.

@@ -229,33 +229,45 @@ private:
         if (is(TokenKind::Symbol,"==") || is(TokenKind::Symbol,"!=") || is(TokenKind::Symbol,"<") ||
             is(TokenKind::Symbol,">") || is(TokenKind::Symbol,"<=") || is(TokenKind::Symbol,">=")) {
             op = current().value; ++index_;
-        } else if (takeWord("inequivalence_operator")) op = "!=";
-        else if (takeWord("upperinclusive_operator")) op = ">=";
-        else if (takeWord("lowerinclusive_operator")) op = "<=";
+        } else if (takeWord("inequivalence_operator") || takeWord("differval")) op = "!=";
+        else if (takeWord("upperinclusive_operator") || takeWord("atleastval")) op = ">=";
+        else if (takeWord("lowerinclusive_operator") || takeWord("atmostval")) op = "<=";
+        else if (takeWord("aboveval")) op = ">";
+        else if (takeWord("belowval")) op = "<";
+        else if (takeWord("matchval")) op = "==";
         if (!op.empty()) expr = makeExpr(ExprKind::Binary, op, expr, parseAdd(), expr->line, expr->column);
         return expr;
     }
     ExprPtr parseAdd() {
         auto expr = parseMultiply();
-        while (is(TokenKind::Symbol,"+") || is(TokenKind::Symbol,"-")) {
-            const auto op = current().value; ++index_;
+        while (is(TokenKind::Symbol,"+") || is(TokenKind::Symbol,"-") ||
+               is(TokenKind::Word,"plusby") || is(TokenKind::Word,"minusby")) {
+            std::string op = current().value; ++index_;
+            if (op == "plusby") op = "+";
+            if (op == "minusby") op = "-";
             expr = makeExpr(ExprKind::Binary, op, expr, parseMultiply(), expr->line, expr->column);
         }
         return expr;
     }
     ExprPtr parseMultiply() {
         auto expr = parsePower();
-        while (is(TokenKind::Symbol,"*") || is(TokenKind::Symbol,"/") || is(TokenKind::Symbol,"%")) {
-            const auto op = current().value; ++index_;
+        while (is(TokenKind::Symbol,"*") || is(TokenKind::Symbol,"/") || is(TokenKind::Symbol,"%") ||
+               is(TokenKind::Word,"timesby") || is(TokenKind::Word,"divideby") || is(TokenKind::Word,"remainby")) {
+            std::string op = current().value; ++index_;
+            if (op == "timesby") op = "*";
+            if (op == "divideby") op = "/";
+            if (op == "remainby") op = "%";
             expr = makeExpr(ExprKind::Binary, op, expr, parsePower(), expr->line, expr->column);
         }
         return expr;
     }
     ExprPtr parsePower() {
         auto expr = parseUnary();
-        if (is(TokenKind::Symbol,"^")) {
-            const auto op = current().value; ++index_;
-            expr = makeExpr(ExprKind::Binary, op, expr, parsePower(), expr->line, expr->column);
+        if (is(TokenKind::Symbol,"^") || takeWord("powerby")) {
+            const auto token = current(); 
+            std::string op = "^";
+            if (is(TokenKind::Symbol,"^")) ++index_;
+            expr = makeExpr(ExprKind::Binary, op, expr, parsePower(), token.line, token.column);
         }
         return expr;
     }

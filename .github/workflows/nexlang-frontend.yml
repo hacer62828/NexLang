@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - "compiler/nexlang_frontend/**"
+      - "examples/**"
+      - "README.md"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"
   pull_request:

@@ -13,36 +13,36 @@ endif()
 enable_testing()
 
 add_test(NAME valid_hello_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/hello.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/hello.nexl)
 add_test(NAME valid_core_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/core.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/core.nexl)
 add_test(NAME valid_math_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/math.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/math.nexl)
 add_test(NAME valid_function_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nexl)
 add_test(NAME valid_overflow_runtime_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nexl)
 add_test(NAME valid_text_concat_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_concat.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_concat.nexl)
 add_test(NAME valid_empty_function_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/empty_function.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/empty_function.nexl)
 add_test(NAME example_hello_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/hello.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/hello.nexl)
 add_test(NAME example_math_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/math.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/math.nexl)
 add_test(NAME example_functions_check
-  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/functions.nex)
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/functions.nexl)
 add_test(NAME compiler_help
   COMMAND nexlangc --help)
 
 foreach(case_name IN ITEMS rust_fn rust_let rust_if rust_type rust_true type_mismatch unknown_storage wrong_function_call conditional_scope too_large_integer)
   add_test(NAME invalid_${case_name}
-    COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/invalid/${case_name}.nex)
+    COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/invalid/${case_name}.nexl)
   set_tests_properties(invalid_${case_name} PROPERTIES WILL_FAIL TRUE)
 endforeach()
 
 add_test(NAME native_math_build
-  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/math.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_math_test)
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/math.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_math_test)
 add_test(NAME native_math_output
   COMMAND ${CMAKE_COMMAND}
     -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_math_test
@@ -51,10 +51,10 @@ add_test(NAME native_math_output
 set_tests_properties(native_math_output PROPERTIES DEPENDS native_math_build)
 
 add_test(NAME native_core_build
-  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/core.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_core_test)
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/core.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_core_test)
 
 add_test(NAME native_function_build
-  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_function_test)
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_function_test)
 add_test(NAME native_function_output
   COMMAND ${CMAKE_COMMAND}
     -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_function_test
@@ -63,7 +63,7 @@ add_test(NAME native_function_output
 set_tests_properties(native_function_output PROPERTIES DEPENDS native_function_build)
 
 add_test(NAME native_overflow_build
-  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_overflow_test)
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_overflow_test)
 add_test(NAME native_overflow_check
   COMMAND ${CMAKE_COMMAND}
     -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_overflow_test
@@ -72,7 +72,7 @@ add_test(NAME native_overflow_check
 set_tests_properties(native_overflow_check PROPERTIES DEPENDS native_overflow_build)
 
 add_test(NAME native_text_concat_build
-  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_concat.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_text_concat_test)
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_concat.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_text_concat_test)
 add_test(NAME native_text_concat_output
   COMMAND ${CMAKE_COMMAND}
     -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_text_concat_test
@@ -81,7 +81,7 @@ add_test(NAME native_text_concat_output
 set_tests_properties(native_text_concat_output PROPERTIES DEPENDS native_text_concat_build)
 
 add_test(NAME native_empty_function_build
-  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/empty_function.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_empty_function_test)
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/empty_function.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_empty_function_test)
 
 add_test(NAME native_empty_function_output
   COMMAND ${CMAKE_COMMAND}

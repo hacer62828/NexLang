@@ -132,7 +132,7 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Connection, Dynamic, Invalid };
+enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Connection, Process, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -143,6 +143,7 @@ std::string typeName(Type type) {
         case Type::List: return "list";
         case Type::File: return "file";
         case Type::Connection: return "connection";
+        case Type::Process: return "process";
         case Type::Dynamic: return "raw";
         case Type::Invalid: return "invalid";
     }
@@ -181,7 +182,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -390,6 +391,24 @@ public:
         }
         if (takeWord("countvals")) {
             Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("openpath")) {
+            Statement s = base(StmtKind::OpenPath); s.expression = readGroup(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("runprocess")) {
+            Statement s = base(StmtKind::RunProcess); s.expression = readGroup(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("endprocess")) { Statement s = base(StmtKind::EndProcess); s.expression = readGroup(); ensureEnd(); return s; }
+        if (takeWord("askaccess")) {
+            Statement s = base(StmtKind::AskAccess); s.arguments = readList();
+            if (s.arguments.size() != 2) fail("askaccess expects a path and an access mode");
+            requireWord("result"); requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("inspectsys")) {
+            Statement s = base(StmtKind::InspectSystem); s.expression = readGroup(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
         }
         if (takeWord("linkup")) {
@@ -968,6 +987,22 @@ private:
             case StmtKind::FileErase:
                 if (infer(s.expression, variables, s) != Type::Text) fail(s, "erasefile path must be text");
                 break;
+            case StmtKind::OpenPath:
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "openpath requires a text directory path");
+                assign(s.action, Type::Text, variables, declarations, s, true); break;
+            case StmtKind::RunProcess:
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "runprocess requires a text command");
+                assign(s.action, Type::Number, variables, declarations, s, true); break;
+            case StmtKind::EndProcess:
+                if (!numeric(infer(s.expression, variables, s))) fail(s, "endprocess requires a numeric exit status");
+                break;
+            case StmtKind::AskAccess:
+                if (s.arguments.size() != 2 || infer(s.arguments[0], variables, s) != Type::Text ||
+                    infer(s.arguments[1], variables, s) != Type::Text) fail(s, "askaccess requires a text path and text mode");
+                assign(s.action, Type::Flag, variables, declarations, s, true); break;
+            case StmtKind::InspectSystem:
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "inspectsys requires a text information key");
+                assign(s.action, Type::Text, variables, declarations, s, true); break;
             case StmtKind::LinkUp:
                 if (s.arguments.size() != 2 || infer(s.arguments[0], variables, s) != Type::Text ||
                     !numeric(infer(s.arguments[1], variables, s))) fail(s, "linkup requires a text host and numeric port");
@@ -1256,6 +1291,9 @@ private:
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
+#include <io.h>
+#include <direct.h>
 typedef SOCKET NexSocket;
 #define NV_INVALID_SOCKET INVALID_SOCKET
 #else
@@ -1263,6 +1301,11 @@ typedef SOCKET NexSocket;
 #include <sys/socket.h>
 #include <netdb.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <errno.h>
 typedef int NexSocket;
 #define NV_INVALID_SOCKET (-1)
 #endif
@@ -1355,6 +1398,77 @@ static NexValue nv_list(void) {
     value.list->length = 0; value.list->capacity = 4;
     value.list->items = (NexValue *)nv_allocate(value.list->capacity * sizeof(NexValue));
     return value;
+}
+static NexValue nv_inspectsys(NexValue key) {
+    if (key.kind != NV_TEXT) nv_arithmetic_error("inspectsys requires a text key");
+#ifdef _WIN32
+    if (strcmp(key.text, "platform") == 0) return nv_text("Windows");
+#else
+    if (strcmp(key.text, "platform") == 0) return nv_text("Unix-like");
+#endif
+#if defined(__x86_64__) || defined(_M_X64)
+    if (strcmp(key.text, "architecture") == 0) return nv_text("x86_64");
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    if (strcmp(key.text, "architecture") == 0) return nv_text("arm64");
+#elif defined(__i386__) || defined(_M_IX86)
+    if (strcmp(key.text, "architecture") == 0) return nv_text("x86");
+#else
+    if (strcmp(key.text, "architecture") == 0) return nv_text("unknown");
+#endif
+    if (strcmp(key.text, "compiler") == 0) return nv_text("NexLang C backend");
+    nv_arithmetic_error("inspectsys key must be platform, architecture, or compiler");
+    return nv_text("");
+}
+static NexValue nv_askaccess(NexValue path, NexValue mode) {
+    if (path.kind != NV_TEXT || mode.kind != NV_TEXT) nv_arithmetic_error("askaccess requires text path and mode");
+    int requested = 0;
+    if (strcmp(mode.text, "read") == 0) requested = 4;
+    else if (strcmp(mode.text, "write") == 0) requested = 2;
+    else if (strcmp(mode.text, "execute") == 0) requested = 1;
+    else nv_arithmetic_error("askaccess mode must be read, write, or execute");
+#ifdef _WIN32
+    int modeFlag = requested == 4 ? 4 : requested == 2 ? 2 : 0;
+    return nv_flag(_access(path.text, modeFlag) == 0);
+#else
+    return nv_flag(access(path.text, requested) == 0);
+#endif
+}
+static NexValue nv_openpath(NexValue path) {
+    if (path.kind != NV_TEXT) nv_arithmetic_error("openpath requires text path");
+    size_t capacity = 1024, length = 0;
+    char *result = (char *)nv_allocate(capacity);
+    result[0] = '\\0';
+#ifdef _WIN32
+    char pattern[4096];
+    if (snprintf(pattern, sizeof(pattern), "%s\\\\*", path.text) >= (int)sizeof(pattern)) nv_arithmetic_error("openpath path is too long");
+    WIN32_FIND_DATAA entry;
+    HANDLE search = FindFirstFileA(pattern, &entry);
+    if (search == INVALID_HANDLE_VALUE) nv_arithmetic_error("openpath could not open directory");
+    do {
+        const char *name = entry.cFileName;
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        size_t n = strlen(name);
+        while (capacity < length + n + 2) { capacity *= 2; char *larger = (char *)nv_allocate(capacity); memcpy(larger, result, length + 1); result = larger; }
+        memcpy(result + length, name, n); length += n; result[length++] = '\\n'; result[length] = '\\0';
+    } while (FindNextFileA(search, &entry));
+    FindClose(search);
+#else
+    DIR *directory = opendir(path.text);
+    if (!directory) nv_arithmetic_error("openpath could not open directory");
+    struct dirent *entry;
+    while ((entry = readdir(directory)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        size_t n = strlen(entry->d_name);
+        while (capacity < length + n + 2) { if (capacity > ((size_t)-1) / 2) nv_arithmetic_error("directory listing is too large"); capacity *= 2; char *larger = (char *)nv_allocate(capacity); memcpy(larger, result, length + 1); result = larger; }
+        memcpy(result + length, entry->d_name, n); length += n; result[length++] = '\\n'; result[length] = '\\0';
+    }
+    closedir(directory);
+#endif
+    return nv_text(result);
+}
+static int nv_runprocess(NexValue command) {
+    if (command.kind != NV_TEXT) nv_arithmetic_error("runprocess requires a text command");
+    return system(command.text);
 }
 static void nv_socket_startup(void) {
 #ifdef _WIN32
@@ -1770,6 +1884,16 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << "nv_file_close(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
             case StmtKind::FileErase:
                 indent(out,depth); out << "nv_file_erase(" << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::OpenPath:
+                indent(out,depth); out << var(s.action) << " = nv_openpath(" << emitExpression(s.expression,parameters) << ");\\n"; break;
+            case StmtKind::RunProcess:
+                indent(out,depth); out << var(s.action) << " = nv_number(nv_runprocess(" << emitExpression(s.expression,parameters) << "));\\n"; break;
+            case StmtKind::EndProcess:
+                indent(out,depth); out << "exit((int)nv_count(" << emitExpression(s.expression,parameters) << "));\\n"; break;
+            case StmtKind::AskAccess:
+                indent(out,depth); out << var(s.action) << " = nv_askaccess(" << emitExpression(s.arguments[0],parameters) << ", " << emitExpression(s.arguments[1],parameters) << ");\\n"; break;
+            case StmtKind::InspectSystem:
+                indent(out,depth); out << var(s.action) << " = nv_inspectsys(" << emitExpression(s.expression,parameters) << ");\\n"; break;
             case StmtKind::LinkUp:
                 indent(out,depth); out << var(s.action) << " = nv_linkup(" << emitExpression(s.arguments[0],parameters) << ", " << emitExpression(s.arguments[1],parameters) << ");\n"; break;
             case StmtKind::SendPacket:

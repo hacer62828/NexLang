@@ -72,6 +72,12 @@ set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS nativ
 
 
 
+
+add_test(NAME valid_system_commands_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/system_commands.nexl)
+add_test(NAME native_system_commands_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/system_commands.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_system_commands_test)
+
 add_test(NAME valid_network_commands_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/network_commands.nexl)
 add_test(NAME native_network_commands_build

@@ -1,0 +1,10 @@
+when local entity inspectsys (##"platform"##) result stores into "platform"
+when local entity sayforth ("platform")
+when local entity inspectsys (##"architecture"##) result stores into "architecture"
+when local entity sayforth ("architecture")
+when local entity openpath (##"."##) result stores into "listing"
+when local entity sayforth ("listing")
+when local entity askaccess values (##"."##, ##"read"##) result stores into "readable"
+when local entity sayforth ("readable")
+when local entity runprocess (##"true"##) result stores into "exit_code"
+when local entity sayforth ("exit_code")

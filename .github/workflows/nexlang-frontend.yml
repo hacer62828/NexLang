@@ -6,7 +6,7 @@ on:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
       - "editors/vscode-nexlang/**"
-      - "**/* .nexll"
+      - "**/*.nexl"
       - "README.md"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"
@@ -15,7 +15,7 @@ on:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
       - "editors/vscode-nexlang/**"
-      - "**/* .nexll"
+      - "**/*.nexl"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"
   workflow_dispatch:
@@ -32,7 +32,6 @@ jobs:
         run: cmake --build build/nexlang --parallel
       - name: Run positive and negative syntax tests
         run: ctest --test-dir build/nexlang --output-on-failure
-
       - name: Validate NexLang editor extension metadata
         run: |
           python3 -m json.tool editors/vscode-nexlang/package.json > /dev/null
@@ -43,14 +42,14 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          examples=(examples/* .nexll)
+          examples=(examples/*.nexl)
           if [ "${#examples[@]}" -eq 0 ]; then
             echo "No runnable NexLang examples found."
             exit 0
           fi
           mkdir -p build/nexlang/programs
           for source in "${examples[@]}"; do
-            name="$(basename "$source"   .nexll)"
+            name="$(basename "$source" .nexl)"
             executable="build/nexlang/programs/$name"
             echo "::group::Compile $source"
             ./build/nexlang/nexlangc "$source" -o "$executable"

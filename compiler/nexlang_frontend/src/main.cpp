@@ -1234,7 +1234,7 @@ int main(int argc, char** argv) {
     }
     if (argc == 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
         std::cout << "NexLang compiler 0.2\n"
-                  << "Usage: nexlangc [--check | --emit-c] source.nex [-o output] [--cc compiler]\n"
+                  << "Usage: nexlangc [--check | --emit-c] source.nexl [-o output] [--cc compiler]\n"
                   << "  --check     Parse and type-check the source file\n"
                   << "  --emit-c    Write generated C backend source to -o\n"
                   << "  -o PATH     Output executable or generated C file\n"
@@ -1260,7 +1260,7 @@ int main(int argc, char** argv) {
         sourcePath = arg;
     }
     if (sourcePath.empty()) {
-        std::cerr << "Usage: nexlangc [--check | --emit-c] source.nex [-o output] [--cc compiler]\n"; return 2;
+        std::cerr << "Usage: nexlangc [--check | --emit-c] source.nexl [-o output] [--cc compiler]\n"; return 2;
     }
     if (!checkOnly && !emitC && outputPath.empty()) {
         std::cerr << "nexlangc: native compilation requires -o output\n"; return 2;

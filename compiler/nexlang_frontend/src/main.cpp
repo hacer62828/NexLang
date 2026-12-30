@@ -134,7 +134,7 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Connection, Process, Task, Dynamic, Invalid };
+enum class Type { Text, Number, Decimal, Flag, Empty, List, Record, File, Connection, Process, Task, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -143,6 +143,7 @@ std::string typeName(Type type) {
         case Type::Flag: return "flag";
         case Type::Empty: return "empty";
         case Type::List: return "list";
+        case Type::Record: return "record";
         case Type::File: return "file";
         case Type::Connection: return "connection";
         case Type::Process: return "process";
@@ -160,6 +161,7 @@ Type parseType(const Token& token) {
     if (token.value == "flag" || token.value == "truthval") return Type::Flag;
     if (token.value == "empty" || token.value == "emptyval") return Type::Empty;
     if (token.value == "listval") return Type::List;
+    if (token.value == "recordval") return Type::Record;
     if (token.value == "fileval") return Type::File;
     if (token.value == "connectionval") return Type::Connection;
     if (token.value == "rawval") return Type::Dynamic;
@@ -185,7 +187,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FieldSet, FieldGet, FieldDrop, FieldCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -395,6 +397,23 @@ public:
         }
         if (takeWord("countvals")) {
             Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("shiftfield")) {
+            Statement s = base(StmtKind::FieldSet); s.name = readName(); requireWord("field");
+            s.action = readName(); requireWord("value"); s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (takeWord("peekfield")) {
+            Statement s = base(StmtKind::FieldGet); s.name = readName(); requireWord("field");
+            s.action = readName(); requireWord("result"); requireWord("stores"); requireWord("into");
+            s.module = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("wipefield")) {
+            Statement s = base(StmtKind::FieldDrop); s.name = readName(); requireWord("field");
+            s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("countfields")) {
+            Statement s = base(StmtKind::FieldCount); s.name = readName(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
         }
         if (takeWord("openpath")) {
@@ -984,6 +1003,18 @@ private:
             case StmtKind::ListCount:
                 if (requireVariable(s.name, variables, s) != Type::List) fail(s, "countvals requires list storage");
                 assign(s.action, Type::Number, variables, declarations, s, true); break;
+            case StmtKind::FieldSet:
+                if (requireVariable(s.name, variables, s) != Type::Record) fail(s, "shiftfield requires record storage");
+                infer(s.expression, variables, s); break;
+            case StmtKind::FieldGet:
+                if (requireVariable(s.name, variables, s) != Type::Record) fail(s, "peekfield requires record storage");
+                assign(s.module, Type::Dynamic, variables, declarations, s, true); break;
+            case StmtKind::FieldDrop:
+                if (requireVariable(s.name, variables, s) != Type::Record) fail(s, "wipefield requires record storage");
+                break;
+            case StmtKind::FieldCount:
+                if (requireVariable(s.name, variables, s) != Type::Record) fail(s, "countfields requires record storage");
+                assign(s.action, Type::Number, variables, declarations, s, true); break;
             case StmtKind::FileOpen:
             case StmtKind::FileCreate: {
                 if (infer(s.expression, variables, s) != Type::Text) fail(s, "file path must be text");
@@ -1079,7 +1110,7 @@ private:
             case StmtKind::StorageCreate: {
                 if (variables.count(s.name) && variables.at(s.name) != Type::Invalid) fail(s, "storage '" + s.name + "' already exists");
                 const auto actual = infer(s.expression, variables, s);
-                if (!compatible(actual, s.declaredType)) fail(s, "initial value kind does not match storage kind");
+                if (!(s.declaredType == Type::Record && actual == Type::Empty) && !compatible(actual, s.declaredType)) fail(s, "initial value kind does not match storage kind");
                 variables[s.name] = s.declaredType; declarations.insert(s.name); break;
             }
             case StmtKind::StorageSet: {
@@ -1346,9 +1377,11 @@ typedef int NexSocket;
 #endif
 
 typedef struct NexList NexList;
+typedef struct NexRecord NexRecord;
 typedef struct NexTask NexTask;
-typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; FILE *file; NexSocket socket_handle; NexTask *task; } NexValue;
+typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; NexRecord *record; FILE *file; NexSocket socket_handle; NexTask *task; } NexValue;
 struct NexList { size_t length; size_t capacity; NexValue *items; };
+struct NexRecord { size_t length; size_t capacity; char **keys; NexValue *values; };
 struct NexTask {
 #ifdef _WIN32
     HANDLE thread;
@@ -1361,7 +1394,7 @@ struct NexTask {
     int joined;
 };
 static _Thread_local NexTask *nv_current_task = NULL;
-enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8 };
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8, NV_RECORD = 9 };
 typedef struct NexErrorFrame { jmp_buf environment; struct NexErrorFrame *previous; } NexErrorFrame;
 static NexErrorFrame *nv_active_error_frame = NULL;
 static char nv_last_error[1024] = "";
@@ -1445,11 +1478,56 @@ static void nv_raise_failure(NexValue message) {
     nv_arithmetic_error(message.text);
 }
 static NexValue nv_list(void) {
-    NexValue value = {NV_LIST,0,0.0,0,NULL,NULL,NULL,NV_INVALID_SOCKET};
+    NexValue value = {NV_LIST,0,0.0,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL};
     value.list = (NexList *)nv_allocate(sizeof(NexList));
     value.list->length = 0; value.list->capacity = 4;
     value.list->items = (NexValue *)nv_allocate(value.list->capacity * sizeof(NexValue));
     return value;
+}
+static NexValue nv_record(void) {
+    NexValue value = {NV_RECORD,0,0.0,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL};
+    value.record = (NexRecord *)nv_allocate(sizeof(NexRecord));
+    value.record->length = 0; value.record->capacity = 4;
+    value.record->keys = (char **)nv_allocate(value.record->capacity * sizeof(char *));
+    value.record->values = (NexValue *)nv_allocate(value.record->capacity * sizeof(NexValue));
+    return value;
+}
+static long long nv_record_count(NexValue record) {
+    if (record.kind != NV_RECORD || !record.record) nv_arithmetic_error("countfields requires record storage");
+    if (record.record->length > (size_t)LLONG_MAX) nv_arithmetic_error("record is too large to count");
+    return (long long)record.record->length;
+}
+static void nv_record_set(NexValue record, const char *key, NexValue value) {
+    if (record.kind != NV_RECORD || !record.record) nv_arithmetic_error("shiftfield requires record storage");
+    for (size_t i = 0; i < record.record->length; ++i) if (strcmp(record.record->keys[i], key) == 0) { record.record->values[i] = value; return; }
+    if (record.record->length == record.record->capacity) {
+        size_t next = record.record->capacity * 2;
+        if (next < record.record->capacity || next > ((size_t)-1) / sizeof(NexValue)) nv_arithmetic_error("record capacity overflow");
+        char **keys = (char **)nv_allocate(next * sizeof(char *));
+        NexValue *values = (NexValue *)nv_allocate(next * sizeof(NexValue));
+        memcpy(keys, record.record->keys, record.record->length * sizeof(char *));
+        memcpy(values, record.record->values, record.record->length * sizeof(NexValue));
+        record.record->keys = keys; record.record->values = values; record.record->capacity = next;
+    }
+    const size_t length = strlen(key);
+    char *copy = (char *)nv_allocate(length + 1); memcpy(copy, key, length + 1);
+    const size_t index = record.record->length++;
+    record.record->keys[index] = copy; record.record->values[index] = value;
+}
+static NexValue nv_record_get(NexValue record, const char *key) {
+    if (record.kind != NV_RECORD || !record.record) nv_arithmetic_error("peekfield requires record storage");
+    for (size_t i = 0; i < record.record->length; ++i) if (strcmp(record.record->keys[i], key) == 0) return record.record->values[i];
+    nv_arithmetic_error("peekfield requested a field that does not exist");
+    return nv_empty();
+}
+static void nv_record_drop(NexValue record, const char *key) {
+    if (record.kind != NV_RECORD || !record.record) nv_arithmetic_error("wipefield requires record storage");
+    for (size_t i = 0; i < record.record->length; ++i) if (strcmp(record.record->keys[i], key) == 0) {
+        memmove(&record.record->keys[i], &record.record->keys[i + 1], (record.record->length - i - 1) * sizeof(char *));
+        memmove(&record.record->values[i], &record.record->values[i + 1], (record.record->length - i - 1) * sizeof(NexValue));
+        --record.record->length; return;
+    }
+    nv_arithmetic_error("wipefield requested a field that does not exist");
 }
 static NexValue nv_inspectsys(NexValue key) {
     if (key.kind != NV_TEXT) nv_arithmetic_error("inspectsys requires a text key");
@@ -1776,6 +1854,7 @@ static NexValue nv_pow(NexValue a, NexValue b) {
 static int nv_equal(NexValue a, NexValue b) {
     if (a.kind == NV_TEXT && b.kind == NV_TEXT) return strcmp(a.text,b.text) == 0;
     if (a.kind == NV_LIST && b.kind == NV_LIST) return a.list == b.list;
+    if (a.kind == NV_RECORD && b.kind == NV_RECORD) return a.record == b.record;
     if ((a.kind == NV_NUMBER || a.kind == NV_DECIMAL) && (b.kind == NV_NUMBER || b.kind == NV_DECIMAL))
         return nv_as_decimal(a) == nv_as_decimal(b);
     if (a.kind == NV_FLAG && b.kind == NV_FLAG) return a.flag == b.flag;
@@ -1889,6 +1968,14 @@ static void nv_print_value(NexValue x) {
         case NV_DECIMAL: printf("%.15g", x.decimal); break;
         case NV_FLAG: fputs(x.flag ? "enabled" : "disabled", stdout); break;
         case NV_TEXT: fputs(x.text ? x.text : "", stdout); break;
+        case NV_RECORD:
+            fputc('{', stdout);
+            if (x.record) for (size_t i = 0; i < x.record->length; ++i) {
+                if (i) fputs(", ", stdout);
+                printf("%s: ", x.record->keys[i]);
+                nv_print_value(x.record->values[i]);
+            }
+            fputc('}', stdout); break;
         case NV_LIST:
             fputc('[', stdout);
             if (x.list) for (size_t i = 0; i < x.list->length; ++i) {
@@ -1975,6 +2062,14 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_list_find(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << "));\n"; break;
             case StmtKind::ListCount:
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_list_count(" << var(s.name) << "));\n"; break;
+            case StmtKind::FieldSet:
+                indent(out,depth); out << "nv_record_set(" << var(s.name) << ", \"" << cString(s.action) << "\", " << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::FieldGet:
+                indent(out,depth); out << variableName(s.module,parameters) << " = nv_record_get(" << var(s.name) << ", \"" << cString(s.action) << "\");\n"; break;
+            case StmtKind::FieldDrop:
+                indent(out,depth); out << "nv_record_drop(" << var(s.name) << ", \"" << cString(s.action) << "\");\n"; break;
+            case StmtKind::FieldCount:
+                indent(out,depth); out << var(s.action) << " = nv_number(nv_record_count(" << var(s.name) << "));\n"; break;
             case StmtKind::FileOpen:
                 indent(out,depth); out << var(s.action) << " = nv_file_open(" << emitExpression(s.expression,parameters) << ", \"r\");\n"; break;
             case StmtKind::FileCreate:
@@ -2041,6 +2136,10 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case StmtKind::SkipCycle:
                 indent(out,depth); out << "continue;\n"; break;
             case StmtKind::StorageCreate:
+                indent(out,depth);
+                if (s.declaredType == Type::Record) out << var(s.name) << " = nv_record();\n";
+                else out << var(s.name) << " = " << emitExpression(s.expression,parameters) << ";\n";
+                break;
             case StmtKind::StorageSet:
             case StmtKind::Calculate:
                 indent(out,depth); out << var(s.name) << " = " << emitExpression(s.expression,parameters) << ";\n"; break;

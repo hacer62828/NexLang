@@ -1,0 +1,10 @@
+when local entity forgeval "profile" kind recordval value (empty)
+when local entity shiftfield "profile" field "username" value (##"ada"##)
+when local entity shiftfield "profile" field "level" value (3)
+when local entity peekfield "profile" field "username" result stores into "username"
+when local entity sayforth ("username")
+when local entity countfields "profile" result stores into "field_count"
+when local entity sayforth ("field_count")
+when local entity wipefield "profile" field "level"
+when local entity shiftfield "profile" field "level" value (3)
+when local entity sayforth ("profile")

@@ -75,6 +75,20 @@ set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS nativ
 
 
 
+
+add_test(NAME valid_record_operations_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/record_operations.nexl)
+add_test(NAME native_record_operations_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/record_operations.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_record_operations_test)
+add_test(NAME native_record_operations_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_record_operations_test
+    "-DEXPECTED=ada
+2
+{username: ada, level: 3}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_record_operations_output PROPERTIES DEPENDS native_record_operations_build)
+
 add_test(NAME valid_module_import_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/module_import.nexl)
 add_test(NAME native_module_import_build

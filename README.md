@@ -1,79 +1,40 @@
-<div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rust-lang/www.rust-lang.org/master/static/images/rust-social-wide-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/rust-lang/www.rust-lang.org/master/static/images/rust-social-wide-light.svg">
-    <img alt="The Rust Programming Language: A language empowering everyone to build reliable and efficient software"
-         src="https://raw.githubusercontent.com/rust-lang/www.rust-lang.org/master/static/images/rust-social-wide-light.svg"
-         width="50%">
-  </picture>
+# NexLang
 
-[Website][Rust] | [Getting started] | [Learn] | [Documentation] | [Contributing]
-</div>
+NexLang is a command-oriented programming language project. Its source files use the dedicated `.nex` syntax defined in [NEXLANG_LANGUAGE_SPEC.md](NEXLANG_LANGUAGE_SPEC.md).
 
-This is the main source code repository for [Rust]. It contains the compiler,
-standard library, and documentation.
+**NexLang source is not Rust source.** The NexLang frontend has its own lexer and parser, rejects Rust keyword spellings as source-language words, and never falls back to the Rust parser.
 
-[Rust]: https://www.rust-lang.org/
-[Getting Started]: https://www.rust-lang.org/learn/get-started
-[Learn]: https://www.rust-lang.org/learn
-[Documentation]: https://www.rust-lang.org/learn#learn-use
-[Contributing]: CONTRIBUTING.md
+## Current frontend
 
-## Why Rust?
+The first frontend prototype is in [compiler/nexlang_frontend](compiler/nexlang_frontend/README.md). It is written in C++17 and currently checks a documented subset of NexLang:
 
-- **Performance:** Fast and memory-efficient, suitable for critical services, embedded devices, and easily integrated with other languages.
+- Print actions and arithmetic expressions
+- Storage creation, change, reading, and deletion
+- Conditions and repetitions
+- Function declarations and calls
+- Module imports
+- NexLang-specific block endings
 
-- **Reliability:** Our rich type system and ownership model ensure memory and thread safety, reducing bugs at compile-time.
+The frontend currently validates and parses syntax; it does **not yet** emit native executables. Type checking, the production NexLang intermediate representation, runtime, and native code generation are still planned.
 
-- **Productivity:** Comprehensive documentation, a compiler committed to providing great diagnostics, and advanced tooling including package manager and build tool ([Cargo]), auto-formatter ([rustfmt]), linter ([Clippy]) and editor support ([rust-analyzer]).
+## Build the frontend
 
-[Cargo]: https://github.com/rust-lang/cargo
-[rustfmt]: https://github.com/rust-lang/rustfmt
-[Clippy]: https://github.com/rust-lang/rust-clippy
-[rust-analyzer]: https://github.com/rust-lang/rust-analyzer
+Requirements: CMake 3.16+ and a C++17 compiler.
 
-## Quick Start
+    cmake -S compiler/nexlang_frontend -B build/nexlang
+    cmake --build build/nexlang --parallel
+    ctest --test-dir build/nexlang --output-on-failure
 
-Read ["Installation"] from [The Book].
+Run the checker:
 
-["Installation"]: https://doc.rust-lang.org/book/ch01-01-installation.html
-[The Book]: https://doc.rust-lang.org/book/index.html
+    ./build/nexlang/nexlang-check path/to/program.nex
 
-## Installing from Source
+## Language example
 
-If you really want to install from source (though this is not recommended), see
-[INSTALL.md](INSTALL.md).
+    when local entity start action "print" active text result prints (##"hello sunshine"##)
 
-## Getting Help
+## Project status and repository note
 
-See https://www.rust-lang.org/community for a list of chat platforms and forums.
+The NexLang frontend is a new, separate component. The repository still contains a large inherited Rust compiler/toolchain source tree while the project transitions toward its own compiler. That tree has not been rewritten by adding the NexLang frontend, and this README does not claim that it has. Retained third-party source remains subject to its applicable license terms.
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-For a detailed explanation of the compiler's architecture and how to begin contributing, see the [rustc-dev-guide](https://rustc-dev-guide.rust-lang.org/).
-
-## License
-
-Rust is primarily distributed under the terms of both the MIT license and the
-Apache License (Version 2.0), with portions covered by various BSD-like
-licenses.
-
-See [LICENSE-APACHE](LICENSE-APACHE), [LICENSE-MIT](LICENSE-MIT), and
-[COPYRIGHT](COPYRIGHT) for details.
-
-## Trademark
-
-[The Rust Foundation][rust-foundation] owns and protects the Rust and Cargo
-trademarks and logos (the "Rust Trademarks").
-
-If you want to use these names or brands, please read the
-[Rust language trademark policy][trademark-policy].
-
-Third-party logos may be subject to third-party copyrights and trademarks. See
-[Licenses][policies-licenses] for details.
-
-[rust-foundation]: https://rustfoundation.org/
-[trademark-policy]: https://rustfoundation.org/policy/rust-trademark-policy/
-[policies-licenses]: https://www.rust-lang.org/policies/licenses
+The immediate development path is to expand the NexLang parser, add semantic/type checks, define the NexLang IR and runtime, and then implement a native backend. Features are marked implemented only when they have passing positive and negative tests.

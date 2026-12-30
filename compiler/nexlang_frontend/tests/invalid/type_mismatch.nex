@@ -1,2 +1,0 @@
-when local entity create storage "score" kind number value (100)
-when local entity change storage "score" value (##"not a number"##)

@@ -80,6 +80,9 @@ add_test(NAME native_advanced_math_output
     -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_advanced_math_test
     "-DEXPECTED=6
 6
+4
+[1, 1, 1]
+3
 disabled
 enabled
 inf"

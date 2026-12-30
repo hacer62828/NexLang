@@ -297,13 +297,28 @@ private:
         return parsePrimary();
     }
     ExprPtr parsePrimary() {
+        if (is(TokenKind::Word,"partial_rate_operator")) {
+            const auto token = current(); ++index_;
+            if (!is(TokenKind::Symbol,"(")) fail("expected '(' after partial-rate operator");
+            ++index_;
+            auto deltaValue = parseOr();
+            if (!is(TokenKind::Symbol,",")) fail("partial_rate_operator expects two values separated by ','");
+            ++index_;
+            auto deltaCoordinate = parseOr();
+            if (!is(TokenKind::Symbol,")")) fail("expected ')' after partial-rate values");
+            ++index_;
+            return makeExpr(ExprKind::Binary, "partial_rate", deltaValue, deltaCoordinate, token.line, token.column);
+        }
         if (is(TokenKind::Word,"unbounded_magnitude_marker")) {
             const auto token = current(); ++index_;
             return makeExpr(ExprKind::Infinity, "", {}, {}, token.line, token.column);
         }
-        if (is(TokenKind::Word,"cumulative_aggregation_operator") || is(TokenKind::Word,"multiplicative_aggregation_operator")) {
+        if (is(TokenKind::Word,"cumulative_aggregation_operator") || is(TokenKind::Word,"multiplicative_aggregation_operator") ||
+            is(TokenKind::Word,"gradient_field_operator") || is(TokenKind::Word,"continuous_accumulation_operator")) {
             const auto token = current();
-            const std::string aggregate = token.value == "cumulative_aggregation_operator" ? "sum" : "product";
+            const std::string aggregate = token.value == "cumulative_aggregation_operator" ? "sum" :
+                token.value == "multiplicative_aggregation_operator" ? "product" :
+                token.value == "gradient_field_operator" ? "gradient" : "integral";
             ++index_;
             if (!is(TokenKind::Symbol,"(")) fail("expected '(' after aggregation operator");
             ++index_;
@@ -823,9 +838,9 @@ private:
                     if (inner != Type::Flag) fail(owner, "'not' requires a flag value");
                     return Type::Flag;
                 }
-                if (expr->value == "sum" || expr->value == "product") {
-                    if (inner != Type::List) fail(owner, "aggregation operators require list storage");
-                    return Type::Dynamic;
+                if (expr->value == "sum" || expr->value == "product" || expr->value == "gradient" || expr->value == "integral") {
+                    if (inner != Type::List) fail(owner, "calculus and aggregation operators require list storage");
+                    return expr->value == "gradient" ? Type::List : Type::Dynamic;
                 }
                 if (!numeric(inner)) fail(owner, "unary minus requires a number or decimal");
                 return inner;
@@ -842,6 +857,10 @@ private:
                     if (!(compatible(left,right) || compatible(right,left)) || left == Type::Empty || right == Type::Empty)
                         fail(owner, "equality operands must have compatible types");
                     return Type::Flag;
+                }
+                if (op == "partial_rate") {
+                    if (!numeric(left) || !numeric(right)) fail(owner, "partial_rate_operator requires numeric differences");
+                    return Type::Decimal;
                 }
                 if (op == "<" || op == ">" || op == "<=" || op == ">=") {
                     if (!numeric(left) || !numeric(right)) fail(owner, "ordering comparisons currently require numeric values");
@@ -1380,8 +1399,16 @@ static NexValue nv_mul(NexValue a, NexValue b) {
 }
 static NexValue nv_div(NexValue a, NexValue b) {
     const double divisor = nv_as_decimal(b);
-    if (divisor == 0.0) { fputs("NexLang runtime: division by zero\n", stderr); exit(1); }
+    if (divisor == 0.0) nv_arithmetic_error("division by zero");
     return nv_checked_decimal(nv_as_decimal(a) / divisor);
+}
+static NexValue nv_partial_rate(NexValue delta_value, NexValue delta_coordinate) {
+    if ((delta_value.kind != NV_NUMBER && delta_value.kind != NV_DECIMAL) ||
+        (delta_coordinate.kind != NV_NUMBER && delta_coordinate.kind != NV_DECIMAL))
+        nv_arithmetic_error("partial_rate_operator requires numeric values");
+    const double divisor = nv_as_decimal(delta_coordinate);
+    if (divisor == 0.0) nv_arithmetic_error("partial_rate_operator coordinate difference cannot be zero");
+    return nv_checked_decimal(nv_as_decimal(delta_value) / divisor);
 }
 static NexValue nv_mod(NexValue a, NexValue b) {
     const double divisor = nv_as_decimal(b);
@@ -1472,6 +1499,38 @@ static NexValue nv_list_product(NexValue list) {
     }
     return result;
 }
+static NexValue nv_list_integral(NexValue list) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("continuous_accumulation_operator requires a list");
+    if (list.list->length < 2) return nv_number(0);
+    NexValue total = nv_number(0);
+    for (size_t i = 1; i < list.list->length; ++i) {
+        NexValue left = list.list->items[i - 1], right = list.list->items[i];
+        if ((left.kind != NV_NUMBER && left.kind != NV_DECIMAL) || (right.kind != NV_NUMBER && right.kind != NV_DECIMAL))
+            nv_arithmetic_error("continuous_accumulation_operator requires numeric samples");
+        total = nv_add(total, nv_div(nv_add(left, right), nv_number(2)));
+    }
+    return total;
+}
+static NexValue nv_list_gradient(NexValue list) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("gradient_field_operator requires a list");
+    NexValue result = nv_list();
+    const size_t count = list.list->length;
+    for (size_t i = 0; i < count; ++i) {
+        NexValue derivative = nv_number(0);
+        if (count > 1) {
+            NexValue left, right;
+            double divisor;
+            if (i == 0) { left = list.list->items[0]; right = list.list->items[1]; divisor = 1.0; }
+            else if (i + 1 == count) { left = list.list->items[i - 1]; right = list.list->items[i]; divisor = 1.0; }
+            else { left = list.list->items[i - 1]; right = list.list->items[i + 1]; divisor = 2.0; }
+            if ((left.kind != NV_NUMBER && left.kind != NV_DECIMAL) || (right.kind != NV_NUMBER && right.kind != NV_DECIMAL))
+                nv_arithmetic_error("gradient_field_operator requires numeric samples");
+            derivative = nv_checked_decimal((nv_as_decimal(right) - nv_as_decimal(left)) / divisor);
+        }
+        nv_list_push(result, derivative);
+    }
+    return result;
+}
 static long long nv_count(NexValue x) { return x.kind == NV_NUMBER ? x.integer : (long long)nv_as_decimal(x); }
 static void nv_print_value(NexValue x) {
     switch (x.kind) {
@@ -1516,13 +1575,15 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 if (expr->value == "not") helper = "nv_not";
                 else if (expr->value == "sum") helper = "nv_list_sum";
                 else if (expr->value == "product") helper = "nv_list_product";
+                else if (expr->value == "gradient") helper = "nv_list_gradient";
+                else if (expr->value == "integral") helper = "nv_list_integral";
                 return helper + "(" + emitExpression(expr->left, parameters) + ")";
             }
             case ExprKind::Binary: {
                 static const std::map<std::string,std::string> helpers = {
                     {"+","nv_add" }, {"-","nv_sub"}, {"*","nv_mul"}, {"/","nv_div"}, {"%","nv_mod"}, {"^","nv_pow"},
                     {"==","nv_eq"}, {"!=","nv_ne"}, {"<","nv_lt"}, {">","nv_gt"}, {"<=","nv_le"}, {">=","nv_ge"},
-                    {"and","nv_and"}, {"or","nv_or"}, {"xor","nv_xor"}, {"implies","nv_implies"}, {"because","nv_because"}
+                    {"and","nv_and"}, {"or","nv_or"}, {"xor","nv_xor"}, {"implies","nv_implies"}, {"because","nv_because"}, {"partial_rate","nv_partial_rate"}
                 };
                 auto it = helpers.find(expr->value);
                 if (it == helpers.end()) throw Error("internal code generator: unknown operator " + expr->value);

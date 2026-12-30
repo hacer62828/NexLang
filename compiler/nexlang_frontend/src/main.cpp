@@ -2158,7 +2158,7 @@ Program loadProgramModules(const std::filesystem::path& sourcePath,
     active.erase(key);
     loaded.insert(key);
     return expanded;
-
+}
 
 } // namespace nex
 
@@ -2180,7 +2180,7 @@ int main(int argc, char** argv) {
     bool checkOnly = false, emitC = false;
     std::string sourcePath, outputPath, cCompiler = "cc";
     if (const char* configuredCompiler = std::getenv("CC")) {
-        if (*configuredCompiler != '\\0') cCompiler = configuredCompiler;
+        if (*configuredCompiler != '\0') cCompiler = configuredCompiler;
     }
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];

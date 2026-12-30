@@ -934,7 +934,7 @@ public:
         for (const auto& function : program_.functions) {
             out << "static NexValue fn_" << hexName(function.name) << "(" << parameterList(function) << ");\n";
         }
-        out << "\nint main(void) {\n";
+        out << "\nint main(void) {\n    atexit(nv_release_allocations);\n";
         for (const auto& name : program_.globalDeclarations) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
         for (const auto& statement : program_.statements) emitStatement(out, statement, 1, {});
         out << "    return 0;\n}\n";

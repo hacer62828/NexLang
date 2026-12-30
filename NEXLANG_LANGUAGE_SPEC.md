@@ -330,8 +330,8 @@ The compilation pipeline is:
 1. **Lexing:** source text becomes NexLang-specific tokens. Rust keyword spellings are rejected as source words.
 2. **Parsing:** the recursive-descent parser builds a NexLang syntax tree with typed expression forms and nested statement blocks.
 3. **Semantic analysis:** names and functions are resolved; storage operations, function arguments, return values, arithmetic, comparisons, and conditions receive basic type checks.
-4. **Backend preparation:** the checked NexLang program is traversed to produce C-backend operations.
-5. **Runtime and native output:** the backend emits a small C11 tagged-value runtime plus program code. An installed C compiler such as GCC or Clang then optimizes, links, and produces the host-native executable.
+4. **Typed IR lowering:** the checked syntax tree is lowered into NexLang-owned IR expressions, statements, and function nodes. IR expressions carry their inferred NexLang kind.
+5. **Native backend:** the backend consumes typed NexLang IR and emits a small C11 tagged-value runtime plus program code. An installed C compiler such as GCC or Clang then optimizes, links, and produces the host-native executable.
 
 The C source is an implementation intermediate only. It is not accepted as NexLang source and does not change the syntax of `.nex` files.
 

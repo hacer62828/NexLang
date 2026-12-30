@@ -1,39 +1,74 @@
-# NexLang Frontend — v0.1
+# NexLang Compiler — v0.2
 
-This directory contains the first independent NexLang source frontend. It is a C++17 lexer and recursive-descent parser with a strict NexLang grammar. It does **not** call the Rust lexer or Rust parser.
+This directory contains the first end-to-end NexLang compiler prototype. The frontend is written in C++17 and owns its lexer, parser, typed intermediate representation, and semantic checks. The native backend generates C11 as a compiler intermediate and invokes an installed GCC- or Clang-compatible C compiler to produce a platform-native executable.
 
-## What it does now
+NexLang source is **not Rust**. The compiler does not call the Rust lexer or parser, and Rust keyword spellings are rejected as source-language words.
 
-- Reads UTF-8 .nex source.
-- Recognizes NexLang tokens, ##...## text literals, quoted names, expressions, and command phrases.
-- Parses the initial syntax subset: print actions, storage create/change/read/delete, arithmetic calculations, conditions, counted and duration-based repetitions, function declarations/calls, and module imports.
-- Rejects Rust keyword spellings as source-language words, including the shared spellings that the old draft had accidentally reused.
-- Reports source line and column for syntax errors.
+## Implemented language subset
 
-This is currently a **syntax checker/parser prototype**. It does not yet type-check complete programs, generate the production NexLang IR, emit native machine code, or link executables. Features not implemented by this parser are reported as unsupported rather than being sent to a Rust parser.
+- Text, whole-number, decimal, flag, and empty values.
+- Print actions.
+- Storage creation, assignment, reading, and deletion.
+- Arithmetic, comparisons, and boolean expressions.
+- Conditions with otherwise branches.
+- Counted and condition-based repetitions.
+- Typed functions, parameters, return values, and function calls.
+- A placeholder math module import (the built-in math operators are part of the language).
+- Compile-time name resolution and basic type checking.
 
-## Build
+Unsupported syntax is rejected with a source location. Arrays, file I/O, networking, tasks, classes, system access, and explicit memory operations are still design work and are not claimed to compile yet.
 
-Requirements: CMake 3.16 or newer and a C++17 compiler.
+## Build the compiler
 
-From the repository root:
+Requirements: CMake 3.16+, a C++17 compiler, and an installed C11 compiler such as GCC or Clang.
 
     cmake -S compiler/nexlang_frontend -B build/nexlang
     cmake --build build/nexlang --parallel
     ctest --test-dir build/nexlang --output-on-failure
 
-Check a source file:
+The compiler executable is:
 
-    ./build/nexlang/nexlang-check path/to/program.nex
+    ./build/nexlang/nexlangc --version
 
-On Windows, run build\nexlang\nexlang-check.exe.
+## Compile and run a NexLang program
 
-## Small example
+Example hello.nex:
 
     when local entity start action "print" active text result prints (##"hello sunshine"##)
 
-## Source-language rule
+Compile it:
 
-NexLang source uses its own commands and vocabulary. The command context is when local entity; storage declarations use kind; duration-based repetition uses during; boolean values are enabled and disabled; condition alternatives use otherwise. Rust-style declarations such as fn main(), let value, and brace-delimited Rust blocks are not NexLang syntax.
+    ./build/nexlang/nexlangc hello.nex -o hello
 
-See the repository's NEXLANG_LANGUAGE_SPEC.md for the full design and current implementation status.
+Run the native executable:
+
+    ./hello
+
+The compiler uses cc by default. Choose another installed compiler with:
+
+    ./build/nexlang/nexlangc hello.nex -o hello --cc clang
+
+Validate without producing an executable:
+
+    ./build/nexlang/nexlangc --check hello.nex
+
+Inspect the generated C backend source:
+
+    ./build/nexlang/nexlangc --emit-c hello.nex -o hello.c
+
+## Pipeline
+
+1. NexLang lexer produces NexLang tokens.
+2. Recursive-descent parser builds the NexLang syntax tree.
+3. Semantic analysis resolves storage and function names and checks expression and function types.
+4. The typed NexLang tree is lowered to backend-ready statements and expressions.
+5. The C backend emits C11 runtime calls and native program functions.
+6. The selected C compiler optimizes and links a native executable.
+
+The C backend is an implementation bridge, not the NexLang source language. Users write .nex files only.
+
+## Current limitations
+
+This is an early compiler subset, not a finished production language. The current backend uses a small tagged-value runtime, and its behavior and performance need more testing. It is not yet a direct LLVM or machine-code backend. Optimization quality is inherited from the selected C compiler. Cross-platform process launching and toolchain discovery still need dedicated handling.
+
+The repository root still contains the inherited Rust compiler/toolchain tree. The NexLang compiler is now a separate component, but that old tree has not been rewritten or removed by these commits. Third-party source and licensing obligations in retained code remain separate from the NexLang grammar.

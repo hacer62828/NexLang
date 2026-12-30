@@ -5,12 +5,15 @@ on:
     paths:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
+      - "**/*.nex"
       - "README.md"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"
   pull_request:
     paths:
       - "compiler/nexlang_frontend/**"
+      - "examples/**"
+      - "**/*.nex"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"
   workflow_dispatch:
@@ -27,3 +30,24 @@ jobs:
         run: cmake --build build/nexlang --parallel
       - name: Run positive and negative syntax tests
         run: ctest --test-dir build/nexlang --output-on-failure
+      - name: Compile and execute NexLang examples
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          examples=(examples/*.nex)
+          if [ "${#examples[@]}" -eq 0 ]; then
+            echo "No runnable NexLang examples found."
+            exit 0
+          fi
+          mkdir -p build/nexlang/programs
+          for source in "${examples[@]}"; do
+            name="$(basename "$source" .nex)"
+            executable="build/nexlang/programs/$name"
+            echo "::group::Compile $source"
+            ./build/nexlang/nexlangc "$source" -o "$executable"
+            echo "::endgroup::"
+            echo "::group::Run $name"
+            "$executable"
+            echo "::endgroup::"
+          done

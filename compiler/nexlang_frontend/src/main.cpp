@@ -405,7 +405,7 @@ public:
         }
         if (takeWord("endprocess")) { Statement s = base(StmtKind::EndProcess); s.expression = readGroup(); ensureEnd(); return s; }
         if (takeWord("askaccess")) {
-            Statement s = base(StmtKind::AskAccess); s.arguments = readList();
+            Statement s = base(StmtKind::AskAccess); requireWord("values"); s.arguments = readList();
             if (s.arguments.size() != 2) fail("askaccess expects a path and an access mode");
             requireWord("result"); requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
         }

@@ -1,1 +1,0 @@
-when local entity create storage "score" type number value (100)

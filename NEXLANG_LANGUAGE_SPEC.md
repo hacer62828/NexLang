@@ -4,7 +4,7 @@ Status: NexLang language design with a compiler prototype for a documented subse
 
 ## 1. Design goals
 
-NexLang uses descriptive, command-oriented syntax. Programs are written in `.nex` files. Statements use explicit operations, targets, types, and result destinations. The language is designed to compile to native machine code, with performance measured by benchmarks rather than assumed.
+NexLang uses descriptive, command-oriented syntax. Programs are written in `.nexl` files. Statements use explicit operations, targets, types, and result destinations. The language is designed to compile to native machine code, with performance measured by benchmarks rather than assumed.
 
 This document defines the intended language. It does not claim that the current Rust-derived repository already implements it.
 
@@ -24,7 +24,7 @@ This document defines the intended language. It does not claim that the current 
 
 Every executable statement begins with the NexLang-specific command context:
 
-```nex
+```nexl
 when local entity ...
 ```
 
@@ -32,7 +32,7 @@ A program is a sequence of statements. A block contains statements and ends with
 
 Examples:
 
-```nex
+```nexl
 when local entity start action "print" active text result prints (##"hello sunshine"##)
 
 when local entity create storage "score" kind number value (100)
@@ -42,7 +42,7 @@ when local entity create storage "score" kind number value (100)
 
 ## 3.1 Strict NexLang source boundary
 
-A `.nex` file is parsed only as NexLang. The frontend does not fall back to Rust parsing, translate Rust source automatically, or accept Rust-style declarations.
+A `.nexl` file is parsed only as NexLang. The frontend does not fall back to Rust parsing, translate Rust source automatically, or accept Rust-style declarations.
 
 The command prefix is `when local entity`, not a Rust-style conditional. The previous draft's overlapping words have been replaced:
 
@@ -78,7 +78,7 @@ Built-in types:
 
 Examples:
 
-```nex
+```nexl
 when local entity create storage "username" kind text value (##"hacer62828"##)
 when local entity create storage "count" kind number value (12)
 when local entity create storage "ratio" kind decimal value (2.5)
@@ -87,7 +87,7 @@ when local entity create storage "enabled" kind flag value (enabled)
 
 ## 5. Variables and storage
 
-```nex
+```nexl
 when local entity create storage "score" kind number value (100)
 when local entity change storage "score" value (250)
 when local entity read storage "score" result stores into "current_score"
@@ -98,7 +98,7 @@ Storage names are unique within their scope. Reading an unknown name, assigning 
 
 ## 6. Text and output
 
-```nex
+```nexl
 when local entity start action "print" active text result prints (##"hello sunshine"##)
 when local entity start action "print" active text result prints ("username")
 ```
@@ -123,7 +123,7 @@ Supported operators:
 | `<=`, `>=` | Less/greater than or equal |
 | `and`, `or`, `not` | Boolean logic |
 
-```nex
+```nexl
 when local entity start action "calculate" active math result stores (20 + 30) into "total"
 when local entity start action "calculate" active math result stores (100 / 5) into "answer"
 ```
@@ -132,7 +132,7 @@ Expressions follow conventional precedence: parentheses, exponentiation, multipl
 
 ## 8. Conditions and logic
 
-```nex
+```nexl
 when local entity check value "score" greater than 100 then
     when local entity start action "print" active text result prints (##"High score!"##)
 otherwise
@@ -146,7 +146,7 @@ Comparison phrases include `equal to`, `not equal to`, `less than`, `greater tha
 
 Counted loop:
 
-```nex
+```nexl
 when local entity repeat action "print" count 5 times
     when local entity start action "print" active text result prints (##"NexLang!"##)
 end repetition
@@ -154,7 +154,7 @@ end repetition
 
 Conditional loop:
 
-```nex
+```nexl
 when local entity repeat action "monitor" during value "running" equals enabled
     when local entity start action "print" active text result prints (##"Running"##)
 end repetition
@@ -162,14 +162,14 @@ end repetition
 
 Loop control:
 
-```nex
+```nexl
 when local entity stop repetition
 when local entity skip repetition
 ```
 
 ## 10. Functions
 
-```nex
+```nexl
 when local entity create function "calculate" inputs ("a": number, "b": number) returns number
     when local entity result returns (a + b)
 end function
@@ -181,7 +181,7 @@ Functions have typed parameters and a declared return type. A function declared 
 
 ## 11. Arrays and collections
 
-```nex
+```nexl
 when local entity create collection "players" kind text values [
     ##"Alex"##,
     ##"Sam"##,
@@ -197,7 +197,7 @@ Collections are ordered and zero-indexed. Indexing outside the collection bounds
 
 ## 12. File operations
 
-```nex
+```nexl
 when local entity start action "file" active create path (##"notes.txt"##)
 when local entity start action "file" active write content (##"Hello!"##) into path (##"notes.txt"##)
 when local entity start action "file" active read path (##"notes.txt"##) result stores into "file_content"
@@ -208,7 +208,7 @@ File operations can fail due to permissions, missing paths, or I/O errors and th
 
 ## 13. Error handling
 
-```nex
+```nexl
 when local entity attempt operation
     when local entity start action "file" active read path (##"notes.txt"##) result stores into "contents"
 when local entity detect error then
@@ -220,14 +220,14 @@ Errors carry a category and message. A future revision will define typed error v
 
 ## 14. Modules and imports
 
-```nex
+```nexl
 when local entity import module "math"
 when local entity import module "network"
 ```
 
 Qualified module actions:
 
-```nex
+```nexl
 when local entity start module action "math.calculate" with values (10, 20) result stores into "answer"
 ```
 
@@ -235,7 +235,7 @@ Modules expose explicitly declared public functions, types, and constants. Impor
 
 ## 15. Native system access
 
-```nex
+```nexl
 when local entity request system access "process" permission "execute"
 when local entity start system action "process" active launch program (##"example"##) result stores into "process"
 ```
@@ -244,7 +244,7 @@ System access is capability-based: a program must request a specific permission,
 
 ## 16. Concurrency
 
-```nex
+```nexl
 when local entity create task "background_work" active concurrent
     when local entity start action "calculate" active math result stores (100 * 200) into "answer"
 end task
@@ -256,7 +256,7 @@ Tasks execute independently. Shared mutable data requires synchronization. The l
 
 ## 17. Networking
 
-```nex
+```nexl
 when local entity start action "network" active request
     method "GET"
     address (##"https://example.com"##)
@@ -268,7 +268,7 @@ Planned network operations include opening and closing connections, sending and 
 
 ## 18. Memory management
 
-```nex
+```nexl
 when local entity allocate memory "buffer" kind number size (1024)
 when local entity access memory "buffer" index (0) result stores into "value"
 when local entity release memory "buffer"
@@ -278,7 +278,7 @@ The intended default is memory-safe automatic management. Explicit allocation an
 
 ## 19. Classes and objects
 
-```nex
+```nexl
 when local entity create class "Player"
     when local entity create property "name" kind text
     when local entity create property "score" kind number
@@ -333,7 +333,7 @@ The compilation pipeline is:
 4. **Typed IR lowering:** the checked syntax tree is lowered into NexLang-owned IR expressions, statements, and function nodes. IR expressions carry their inferred NexLang kind.
 5. **Native backend:** the backend consumes typed NexLang IR and emits a small C11 tagged-value runtime plus program code. An installed C compiler such as GCC or Clang then optimizes, links, and produces the host-native executable.
 
-The C source is an implementation intermediate only. It is not accepted as NexLang source and does not change the syntax of `.nex` files.
+The C source is an implementation intermediate only. It is not accepted as NexLang source and does not change the syntax of `.nexl` files.
 
 ## 23. Prototype language subset
 
@@ -356,20 +356,20 @@ ctest --test-dir build/nexlang --output-on-failure
 Check a source file:
 
 ```sh
-./build/nexlang/nexlangc --check hello.nex
+./build/nexlang/nexlangc --check hello.nexl
 ```
 
 Compile it into a native executable:
 
 ```sh
-./build/nexlang/nexlangc hello.nex -o hello
+./build/nexlang/nexlangc hello.nexl -o hello
 ./hello
 ```
 
 Emit the C backend intermediate for inspection:
 
 ```sh
-./build/nexlang/nexlangc --emit-c hello.nex -o hello.c
+./build/nexlang/nexlangc --emit-c hello.nexl -o hello.c
 ```
 
 The C compiler defaults to `cc`; choose another compatible compiler with `--cc clang`.

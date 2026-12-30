@@ -1,3 +1,0 @@
-when local entity create storage "maximum" kind number value (9223372036854775807)
-when local entity start action "calculate" active math result stores (maximum + 1) into "answer"
-when local entity start action "print" active text result prints (answer)

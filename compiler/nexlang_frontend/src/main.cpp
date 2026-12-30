@@ -1464,15 +1464,15 @@ static long long nv_checked_mul(long long a, long long b) {
     }
     return a * b;
 }
-static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
-static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
-static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
+static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL}; return v; }
+static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL}; return v; }
+static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL}; return v; }
 static NexValue nv_checked_decimal(double x) {
     if (!isfinite(x)) nv_arithmetic_error("decimal operation produced a non-finite value");
     return nv_decimal(x);
 }
-static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL,NULL,NV_INVALID_SOCKET}; return v; }
-static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL,NULL,NV_INVALID_SOCKET}; return v; }
+static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL}; return v; }
+static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL,NULL,NULL,NV_INVALID_SOCKET,NULL}; return v; }
 static void nv_raise_failure(NexValue message) {
     if (message.kind != NV_TEXT) nv_arithmetic_error("raisefail requires a text message");
     nv_arithmetic_error(message.text);
@@ -1629,7 +1629,7 @@ static NexValue nv_linkup(NexValue host, NexValue port) {
     }
     freeaddrinfo(addresses);
     if (connected == NV_INVALID_SOCKET) nv_arithmetic_error("linkup could not establish connection");
-    NexValue value = {NV_CONNECTION,0,0.0,0,NULL,NULL,NULL,connected};
+    NexValue value = {NV_CONNECTION,0,0.0,0,NULL,NULL,NULL,NULL,connected,NULL};
     return value;
 }
 static void nv_sendpacket(NexValue connection, NexValue payload) {
@@ -1683,7 +1683,7 @@ static NexValue nv_file_open(NexValue path, const char *mode) {
     if (path.kind != NV_TEXT) nv_arithmetic_error("file path must be text");
     FILE *stream = fopen(path.text, mode);
     if (!stream) nv_arithmetic_error("could not open requested file");
-    NexValue value = {NV_FILE,0,0.0,0,NULL,NULL,stream,NV_INVALID_SOCKET};
+    NexValue value = {NV_FILE,0,0.0,0,NULL,NULL,NULL,stream,NV_INVALID_SOCKET,NULL};
     return value;
 }
 static void nv_file_write(NexValue handle, NexValue content) {
@@ -1769,7 +1769,7 @@ static NexValue nv_task_start(NexValue (*body)(void)) {
 #else
     if (thrd_create(&task->thread, nv_task_entry, task) != thrd_success) nv_arithmetic_error("could not start task");
 #endif
-    NexValue value = {NV_TASK,0,0.0,0,NULL,NULL,NULL,NV_INVALID_SOCKET,task};
+    NexValue value = {NV_TASK,0,0.0,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,task};
     return value;
 }
 static NexValue nv_task_join(NexValue value) {

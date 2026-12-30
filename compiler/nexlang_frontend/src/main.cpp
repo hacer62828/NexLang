@@ -951,10 +951,38 @@ private:
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <limits.h>
 
 typedef struct { int kind; long long integer; double decimal; int flag; const char *text; } NexValue;
 enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4 };
 
+static void nv_arithmetic_error(const char *message) {
+    fprintf(stderr, "NexLang runtime: %s\\n", message);
+    exit(1);
+}
+static long long nv_checked_add(long long a, long long b) {
+    if ((b > 0 && a > LLONG_MAX - b) || (b < 0 && a < LLONG_MIN - b))
+        nv_arithmetic_error("whole-number addition overflow");
+    return a + b;
+}
+static long long nv_checked_sub(long long a, long long b) {
+    if ((b < 0 && a > LLONG_MAX + b) || (b > 0 && a < LLONG_MIN + b))
+        nv_arithmetic_error("whole-number subtraction overflow");
+    return a - b;
+}
+static long long nv_checked_mul(long long a, long long b) {
+    if (a == 0 || b == 0) return 0;
+    if ((a == -1 && b == LLONG_MIN) || (b == -1 && a == LLONG_MIN))
+        nv_arithmetic_error("whole-number multiplication overflow");
+    if (a > 0) {
+        if ((b > 0 && a > LLONG_MAX / b) || (b < 0 && b < LLONG_MIN / a))
+            nv_arithmetic_error("whole-number multiplication overflow");
+    } else {
+        if ((b > 0 && a < LLONG_MIN / b) || (b < 0 && a < LLONG_MAX / b))
+            nv_arithmetic_error("whole-number multiplication overflow");
+    }
+    return a * b;
+}
 static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL}; return v; }
 static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL}; return v; }
 static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL}; return v; }
@@ -962,7 +990,13 @@ static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL}; re
 static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : ""}; return v; }
 static double nv_as_decimal(NexValue x) { return x.kind == NV_NUMBER ? (double)x.integer : x.decimal; }
 static int nv_truth(NexValue x) { return x.kind == NV_FLAG && x.flag != 0; }
-static NexValue nv_neg(NexValue x) { return x.kind == NV_NUMBER ? nv_number(-x.integer) : nv_decimal(-nv_as_decimal(x)); }
+static NexValue nv_neg(NexValue x) {
+    if (x.kind == NV_NUMBER) {
+        if (x.integer == LLONG_MIN) nv_arithmetic_error("whole-number negation overflow");
+        return nv_number(-x.integer);
+    }
+    return nv_decimal(-nv_as_decimal(x));
+}
 static NexValue nv_not(NexValue x) { return nv_flag(!nv_truth(x)); }
 static NexValue nv_and(NexValue a, NexValue b) { return nv_flag(nv_truth(a) && nv_truth(b)); }
 static NexValue nv_or(NexValue a, NexValue b) { return nv_flag(nv_truth(a) || nv_truth(b)); }
@@ -974,29 +1008,38 @@ static NexValue nv_add(NexValue a, NexValue b) {
         memcpy(joined, a.text, al); memcpy(joined + al, b.text, bl + 1);
         return nv_text(joined);
     }
-    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer + b.integer);
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(nv_checked_add(a.integer,b.integer));
     return nv_decimal(nv_as_decimal(a) + nv_as_decimal(b));
 }
 static NexValue nv_sub(NexValue a, NexValue b) {
-    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer - b.integer);
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(nv_checked_sub(a.integer,b.integer));
     return nv_decimal(nv_as_decimal(a) - nv_as_decimal(b));
 }
 static NexValue nv_mul(NexValue a, NexValue b) {
-    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer * b.integer);
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(nv_checked_mul(a.integer,b.integer));
     return nv_decimal(nv_as_decimal(a) * nv_as_decimal(b));
 }
 static NexValue nv_div(NexValue a, NexValue b) {
     const double divisor = nv_as_decimal(b);
     if (divisor == 0.0) { fputs("NexLang runtime: division by zero\n", stderr); exit(1); }
-    return nv_decimal(nv_as_decimal(a) / divisor);
+    const double result = nv_as_decimal(a) / divisor;
+    if (!isfinite(result)) nv_arithmetic_error("decimal division overflow");
+    return nv_decimal(result);
 }
 static NexValue nv_mod(NexValue a, NexValue b) {
     const double divisor = nv_as_decimal(b);
     if (divisor == 0.0) { fputs("NexLang runtime: remainder by zero\n", stderr); exit(1); }
-    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer % b.integer);
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) {
+        if (a.integer == LLONG_MIN && b.integer == -1) return nv_number(0);
+        return nv_number(a.integer % b.integer);
+    }
     return nv_decimal(fmod(nv_as_decimal(a), divisor));
 }
-static NexValue nv_pow(NexValue a, NexValue b) { return nv_decimal(pow(nv_as_decimal(a), nv_as_decimal(b))); }
+static NexValue nv_pow(NexValue a, NexValue b) {
+    const double result = pow(nv_as_decimal(a), nv_as_decimal(b));
+    if (!isfinite(result)) nv_arithmetic_error("exponentiation produced a non-finite result");
+    return nv_decimal(result);
+}
 static int nv_equal(NexValue a, NexValue b) {
     if (a.kind == NV_TEXT && b.kind == NV_TEXT) return strcmp(a.text,b.text) == 0;
     if ((a.kind == NV_NUMBER || a.kind == NV_DECIMAL) && (b.kind == NV_NUMBER || b.kind == NV_DECIMAL))

@@ -29,8 +29,11 @@ Requirements: CMake 3.16+, a C++17 compiler, and an installed C11 compiler such 
 The compiler executable is:
 
     ./build/nexlang/nexlangc --version
+    ./build/nexlang/nexlangc --help
 
 ## Compile and run a NexLang program
+
+Runnable examples are in the repository's examples directory: hello.nex, math.nex, and functions.nex.
 
 Example hello.nex:
 

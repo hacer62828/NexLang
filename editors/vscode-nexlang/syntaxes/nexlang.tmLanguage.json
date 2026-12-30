@@ -3,7 +3,7 @@
   "name": "NexLang",
   "scopeName": "source.nexlang",
   "fileTypes": [
-    "nex"
+    "nexl"
   ],
   "patterns": [
     {

@@ -1,0 +1,5 @@
+when local entity create storage "score" kind number value (1)
+when local entity check value "score" greater than 0 then
+    when local entity create storage "hidden" kind number value (2)
+end condition
+when local entity start action "print" active text result prints (hidden)

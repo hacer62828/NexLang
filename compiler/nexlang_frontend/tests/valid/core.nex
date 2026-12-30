@@ -1,0 +1,20 @@
+when local entity create storage "score" kind number value (100)
+when local entity change storage "score" value (250)
+when local entity start action "calculate" active math result stores (20 + 30) into "total"
+when local entity check value "total" greater than 100 then
+    when local entity start action "print" active text result prints (##"High score!"##)
+otherwise
+    when local entity start action "print" active text result prints (##"Keep going!"##)
+end condition
+when local entity repeat action "print" count 2 times
+    when local entity start action "print" active text result prints (##"NexLang!"##)
+end repetition
+when local entity create function "sum" inputs ("left": number, "right": number) returns number
+    when local entity result returns (left + right)
+end function
+when local entity start function "sum" with values (20, 30) result stores into "answer"
+when local entity create storage "running" kind flag value (enabled)
+when local entity repeat action "monitor" during value "running" equals enabled
+    when local entity start action "print" active text result prints (##"Running"##)
+end repetition
+when local entity import module "math"

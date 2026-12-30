@@ -1194,13 +1194,13 @@ int main(int argc, char** argv) {
         std::cout << "NexLang compiler 0.2 (C++ frontend, C native backend)\n"; return 0;
     }
     if (argc == 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
-        std::cout << "NexLang compiler 0.2\\n"
-                  << "Usage: nexlangc [--check | --emit-c] source.nex [-o output] [--cc compiler]\\n"
-                  << "  --check     Parse and type-check the source file\\n"
-                  << "  --emit-c    Write generated C backend source to -o\\n"
-                  << "  -o PATH     Output executable or generated C file\\n"
-                  << "  --cc PATH   Select the C compiler (default: CC environment variable or cc)\\n"
-                  << "  --version   Show compiler version\\n";
+        std::cout << "NexLang compiler 0.2\n"
+                  << "Usage: nexlangc [--check | --emit-c] source.nex [-o output] [--cc compiler]\n"
+                  << "  --check     Parse and type-check the source file\n"
+                  << "  --emit-c    Write generated C backend source to -o\n"
+                  << "  -o PATH     Output executable or generated C file\n"
+                  << "  --cc PATH   Select the C compiler (default: CC environment variable or cc)\n"
+                  << "  --version   Show compiler version\n";
         return 0;
     }
     bool checkOnly = false, emitC = false;

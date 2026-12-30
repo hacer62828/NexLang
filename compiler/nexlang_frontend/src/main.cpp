@@ -341,7 +341,7 @@ public:
             Statement s = base(StmtKind::ListSort); s.name = readName(); ensureEnd(); return s;
         }
         if (takeWord("findval")) {
-            Statement s = base(StmtKind::ListFind); s.expression = readGroup(); requireWord("in");
+            Statement s = base(StmtKind::ListFind); s.expression = readGroup(); requireWord("among");
             s.name = readName(); requireWord("result"); requireWord("stores"); requireWord("into");
             s.action = readName(); ensureEnd(); return s;
         }

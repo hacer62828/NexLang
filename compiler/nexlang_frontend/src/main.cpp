@@ -1286,6 +1286,10 @@ static void nv_arithmetic_error(const char *message) {
     fprintf(stderr, "NexLang runtime: %s\\n", nv_last_error);
     exit(1);
 }
+static void *nv_allocate(size_t size);
+static NexValue nv_flag(int x);
+static NexValue nv_text(const char *x);
+static double nv_as_decimal(NexValue x);
 static void nv_release_allocations(void) {
     NexAllocation *entry = nv_allocations;
     while (entry) {
@@ -1423,7 +1427,12 @@ static void nv_linkdown(NexValue connection) {
 }
 static NexValue nv_checklink(NexValue connection) {
     if (connection.kind != NV_CONNECTION || connection.socket_handle == NV_INVALID_SOCKET) return nv_flag(0);
-    struct sockaddr_storage peer; socklen_t length = (socklen_t)sizeof(peer);
+    struct sockaddr_storage peer;
+#ifdef _WIN32
+    int length = (int)sizeof(peer);
+#else
+    socklen_t length = (socklen_t)sizeof(peer);
+#endif
     return nv_flag(getpeername(connection.socket_handle, (struct sockaddr *)&peer, &length) == 0);
 }
 static NexValue nv_file_open(NexValue path, const char *mode) {

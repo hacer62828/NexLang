@@ -132,7 +132,7 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, List, Dynamic, Invalid };
+enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -141,6 +141,7 @@ std::string typeName(Type type) {
         case Type::Flag: return "flag";
         case Type::Empty: return "empty";
         case Type::List: return "list";
+        case Type::File: return "file";
         case Type::Dynamic: return "raw";
         case Type::Invalid: return "invalid";
     }
@@ -154,6 +155,7 @@ Type parseType(const Token& token) {
     if (token.value == "flag" || token.value == "truthval") return Type::Flag;
     if (token.value == "empty" || token.value == "emptyval") return Type::Empty;
     if (token.value == "listval") return Type::List;
+    if (token.value == "fileval") return Type::File;
     if (token.value == "rawval") return Type::Dynamic;
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
@@ -177,7 +179,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -348,6 +350,28 @@ public:
         if (takeWord("countvals")) {
             Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("openfile")) {
+            Statement s = base(StmtKind::FileOpen); s.expression = readGroup(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("forgefile")) {
+            Statement s = base(StmtKind::FileCreate); s.expression = readGroup(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("readfile")) {
+            Statement s = base(StmtKind::FileRead); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("writefile")) {
+            Statement s = base(StmtKind::FileWrite); s.name = readName(); requireWord("value");
+            s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (takeWord("closefile")) {
+            Statement s = base(StmtKind::FileClose); s.name = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("erasefile")) {
+            Statement s = base(StmtKind::FileErase); s.expression = readGroup(); ensureEnd(); return s;
         }
         if (takeWord("sayforth")) {
             Statement s = base(StmtKind::Print); s.expression = readGroup(); ensureEnd(); return s;
@@ -851,6 +875,24 @@ private:
             case StmtKind::ListCount:
                 if (requireVariable(s.name, variables, s) != Type::List) fail(s, "countvals requires list storage");
                 assign(s.action, Type::Number, variables, declarations, s, true); break;
+            case StmtKind::FileOpen:
+            case StmtKind::FileCreate: {
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "file path must be text");
+                assign(s.action, Type::File, variables, declarations, s, true); break;
+            }
+            case StmtKind::FileRead:
+                if (requireVariable(s.name, variables, s) != Type::File) fail(s, "readfile requires a file handle");
+                assign(s.action, Type::Text, variables, declarations, s, true); break;
+            case StmtKind::FileWrite:
+                if (requireVariable(s.name, variables, s) != Type::File) fail(s, "writefile requires a file handle");
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "writefile currently writes text values");
+                break;
+            case StmtKind::FileClose:
+                if (requireVariable(s.name, variables, s) != Type::File) fail(s, "closefile requires a file handle");
+                variables[s.name] = Type::Invalid; break;
+            case StmtKind::FileErase:
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "erasefile path must be text");
+                break;
             case StmtKind::StopCycle:
             case StmtKind::SkipCycle:
                 if (loopDepth_ == 0) fail(s, "loop-control commands can only be used inside a repetition");
@@ -1093,9 +1135,9 @@ private:
 #include <limits.h>
 
 typedef struct NexList NexList;
-typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; } NexValue;
+typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; FILE *file; } NexValue;
 struct NexList { size_t length; size_t capacity; NexValue *items; };
-enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5 };
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6 };
 
 typedef struct NexAllocation {
     void *memory;
@@ -1152,21 +1194,63 @@ static long long nv_checked_mul(long long a, long long b) {
     }
     return a * b;
 }
-static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL,NULL}; return v; }
-static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL,NULL}; return v; }
-static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL,NULL}; return v; }
+static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL,NULL,NULL}; return v; }
+static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL,NULL,NULL}; return v; }
+static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL,NULL,NULL}; return v; }
 static NexValue nv_checked_decimal(double x) {
     if (!isfinite(x)) nv_arithmetic_error("decimal operation produced a non-finite value");
     return nv_decimal(x);
 }
-static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL}; return v; }
-static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL}; return v; }
+static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL,NULL}; return v; }
+static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL,NULL}; return v; }
 static NexValue nv_list(void) {
-    NexValue value = {NV_LIST,0,0.0,0,NULL,NULL};
+    NexValue value = {NV_LIST,0,0.0,0,NULL,NULL,NULL};
     value.list = (NexList *)nv_allocate(sizeof(NexList));
     value.list->length = 0; value.list->capacity = 4;
     value.list->items = (NexValue *)nv_allocate(value.list->capacity * sizeof(NexValue));
     return value;
+}
+static NexValue nv_file_open(NexValue path, const char *mode) {
+    if (path.kind != NV_TEXT) nv_arithmetic_error("file path must be text");
+    FILE *stream = fopen(path.text, mode);
+    if (!stream) nv_arithmetic_error("could not open requested file");
+    NexValue value = {NV_FILE,0,0.0,0,NULL,NULL,stream};
+    return value;
+}
+static void nv_file_write(NexValue handle, NexValue content) {
+    if (handle.kind != NV_FILE || !handle.file) nv_arithmetic_error("writefile received a closed or invalid handle");
+    if (content.kind != NV_TEXT) nv_arithmetic_error("writefile currently accepts text values only");
+    const size_t length = strlen(content.text ? content.text : "");
+    if (fwrite(content.text ? content.text : "", 1, length, handle.file) != length) nv_arithmetic_error("file write failed");
+}
+static NexValue nv_file_read(NexValue handle) {
+    if (handle.kind != NV_FILE || !handle.file) nv_arithmetic_error("readfile received a closed or invalid handle");
+    size_t capacity = 1024, length = 0;
+    char *buffer = (char *)nv_allocate(capacity);
+    for (;;) {
+        if (capacity - length < 512) {
+            if (capacity > ((size_t)-1) / 2) nv_arithmetic_error("file is too large to read");
+            capacity *= 2;
+            char *larger = (char *)nv_allocate(capacity);
+            memcpy(larger, buffer, length); buffer = larger;
+        }
+        const size_t count = fread(buffer + length, 1, capacity - length - 1, handle.file);
+        length += count;
+        if (count == 0) {
+            if (ferror(handle.file)) nv_arithmetic_error("file read failed");
+            break;
+        }
+    }
+    buffer[length] = '\\0';
+    return nv_text(buffer);
+}
+static void nv_file_close(NexValue handle) {
+    if (handle.kind != NV_FILE || !handle.file) nv_arithmetic_error("closefile received a closed or invalid handle");
+    if (fclose(handle.file) != 0) nv_arithmetic_error("file close failed");
+}
+static void nv_file_erase(NexValue path) {
+    if (path.kind != NV_TEXT) nv_arithmetic_error("erasefile path must be text");
+    if (remove(path.text) != 0) nv_arithmetic_error("erasefile could not remove the requested file");
 }
 static void nv_list_push(NexValue list, NexValue item) {
     if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("addval target is not a list");
@@ -1378,6 +1462,18 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_list_find(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << "));\n"; break;
             case StmtKind::ListCount:
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_list_count(" << var(s.name) << "));\n"; break;
+            case StmtKind::FileOpen:
+                indent(out,depth); out << var(s.action) << " = nv_file_open(" << emitExpression(s.expression,parameters) << ", \"r\");\n"; break;
+            case StmtKind::FileCreate:
+                indent(out,depth); out << var(s.action) << " = nv_file_open(" << emitExpression(s.expression,parameters) << ", \"w+\");\n"; break;
+            case StmtKind::FileRead:
+                indent(out,depth); out << var(s.action) << " = nv_file_read(" << var(s.name) << ");\n"; break;
+            case StmtKind::FileWrite:
+                indent(out,depth); out << "nv_file_write(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::FileClose:
+                indent(out,depth); out << "nv_file_close(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
+            case StmtKind::FileErase:
+                indent(out,depth); out << "nv_file_erase(" << emitExpression(s.expression,parameters) << ");\n"; break;
             case StmtKind::StopCycle:
                 indent(out,depth); out << "break;\n"; break;
             case StmtKind::SkipCycle:

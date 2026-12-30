@@ -1,0 +1,8 @@
+when local entity forgefile (##"nexlang-runtime-file-test.txt"##) result stores into "writer"
+when local entity writefile "writer" value (##"stored-file-contents"##)
+when local entity closefile "writer"
+when local entity openfile (##"nexlang-runtime-file-test.txt"##) result stores into "reader"
+when local entity readfile "reader" result stores into "contents"
+when local entity sayforth ("contents")
+when local entity closefile "reader"
+when local entity erasefile (##"nexlang-runtime-file-test.txt"##)

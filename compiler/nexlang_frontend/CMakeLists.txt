@@ -68,6 +68,18 @@ loop"
 set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS native_vocabulary_expansion_build)
 
 
+
+add_test(NAME valid_file_operations_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/file_operations.nexl)
+add_test(NAME native_file_operations_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/file_operations.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_file_operations_test)
+add_test(NAME native_file_operations_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_file_operations_test
+    -DEXPECTED=stored-file-contents
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_file_operations_output PROPERTIES DEPENDS native_file_operations_build)
+
 add_test(NAME valid_collections_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/collections.nexl)
 add_test(NAME native_collections_build

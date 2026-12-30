@@ -1,5 +1,0 @@
-when local entity create function "multiply" inputs ("left": number, "right": number) returns number
-    when local entity result returns (left * right)
-end function
-when local entity start function "multiply" with values (6, 7) result stores into "answer"
-when local entity start action "print" active text result prints (answer)

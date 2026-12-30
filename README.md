@@ -23,7 +23,9 @@ Run it:
 
     ./hello
 
-The compiler supports --check for validation and --emit-c to inspect the generated C backend source. The C compiler can be selected with --cc clang; by default the command is cc.
+Ready-to-run programs are in the [examples folder](examples/): hello, math, and functions.
+
+The compiler supports --help, --check for validation, and --emit-c to inspect the generated C backend source. The C compiler can be selected with --cc clang or the CC environment variable; by default the command is cc.
 
 ## Current implemented subset
 

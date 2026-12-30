@@ -8,7 +8,11 @@ NexLang uses descriptive, command-oriented syntax. Programs are written in `.nex
 
 This document defines the intended language. It does not claim that the current Rust-derived repository already implements it.
 
-## 2. Lexical conventions
+## 2. Formal grammar
+
+The formal EBNF grammar is maintained in [`NEXLANG_GRAMMAR.ebnf`](NEXLANG_GRAMMAR.ebnf). That file defines the syntax contract; this document explains the language design and semantics. When they disagree, the grammar must be revised explicitly rather than silently changing parser behavior.
+
+## 3. Lexical conventions
 
 - Keywords are lowercase and case-sensitive.
 - Identifiers use letters, digits, and underscores; they cannot begin with a digit.

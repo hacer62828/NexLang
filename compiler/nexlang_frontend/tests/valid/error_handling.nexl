@@ -1,0 +1,7 @@
+when local entity attemptdo
+    when local entity raisefail (##"caught failure"##)
+catchfail
+    when local entity sayforth (failureval)
+    when local entity clearfail
+end attemptdo
+when local entity sayforth (##"continued"##)

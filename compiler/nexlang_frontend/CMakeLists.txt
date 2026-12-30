@@ -69,6 +69,19 @@ set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS nativ
 
 
 
+
+add_test(NAME valid_error_handling_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/error_handling.nexl)
+add_test(NAME native_error_handling_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/error_handling.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_error_handling_test)
+add_test(NAME native_error_handling_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_error_handling_test
+    "-DEXPECTED=caught failure
+continued"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_error_handling_output PROPERTIES DEPENDS native_error_handling_build)
+
 add_test(NAME valid_file_operations_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/file_operations.nexl)
 add_test(NAME native_file_operations_build

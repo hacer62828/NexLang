@@ -160,7 +160,7 @@ Type parseType(const Token& token) {
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
 
-enum class ExprKind { Number, Decimal, Text, Flag, Empty, Variable, Unary, Binary };
+enum class ExprKind { Number, Decimal, Text, Flag, Empty, FailureMessage, Variable, Unary, Binary };
 struct Expr;
 using ExprPtr = std::shared_ptr<Expr>;
 struct Expr {
@@ -179,7 +179,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -303,6 +303,7 @@ private:
             if (token.value == "enabled") return makeExpr(ExprKind::Flag, "1", {}, {}, token.line, token.column);
             if (token.value == "disabled") return makeExpr(ExprKind::Flag, "0", {}, {}, token.line, token.column);
             if (token.value == "empty") return makeExpr(ExprKind::Empty, "", {}, {}, token.line, token.column);
+            if (token.value == "failureval") return makeExpr(ExprKind::FailureMessage, "", {}, {}, token.line, token.column);
             return makeExpr(ExprKind::Variable, token.value, {}, {}, token.line, token.column);
         }
         if (is(TokenKind::Symbol,"(")) {
@@ -386,6 +387,9 @@ public:
         }
         if (takeWord("stopcycle")) { Statement s = base(StmtKind::StopCycle); ensureEnd(); return s; }
         if (takeWord("skipcycle")) { Statement s = base(StmtKind::SkipCycle); ensureEnd(); return s; }
+        if (takeWord("attemptdo")) { Statement s = base(StmtKind::Attempt); ensureEnd(); return s; }
+        if (takeWord("raisefail")) { Statement s = base(StmtKind::RaiseFailure); s.expression = readGroup(); ensureEnd(); return s; }
+        if (takeWord("clearfail")) { Statement s = base(StmtKind::ClearFailure); ensureEnd(); return s; }
         if (phrase({"create","storage"}) || takeWord("forgeval")) {
             Statement s = base(StmtKind::StorageCreate);
             s.name = readName(); requireWord("kind"); s.declaredType = readType();
@@ -652,9 +656,10 @@ private:
                     throw Error("unexpected or mismatched block terminator", line[0].line, line[0].column);
                 break;
             }
-            if (head(line,"otherwise")) {
-                if (!allowOtherwise || inAlternative || line.size() != 1)
-                    throw Error("unexpected otherwise", line[0].line, line[0].column);
+            if (head(line,"otherwise") || head(line,"catchfail")) {
+                const bool catchMarker = head(line,"catchfail");
+                if (!allowOtherwise || inAlternative || line.size() != 1 || (catchMarker && terminator != "attemptdo"))
+                    throw Error("unexpected alternative block marker", line[0].line, line[0].column);
                 inAlternative = true; continue;
             }
             LineParser lineParser(line);
@@ -665,6 +670,8 @@ private:
                 statement.body = parseStatements("repetition", false, nullptr);
             } else if (statement.kind == StmtKind::Function) {
                 statement.body = parseStatements("function", false, nullptr);
+            } else if (statement.kind == StmtKind::Attempt) {
+                statement.body = parseStatements("attemptdo", true, &statement.otherwiseBody);
             }
             (inAlternative ? alternative : primary).push_back(std::move(statement));
         }
@@ -779,6 +786,7 @@ private:
             case ExprKind::Text: return Type::Text;
             case ExprKind::Flag: return Type::Flag;
             case ExprKind::Empty: return Type::Empty;
+            case ExprKind::FailureMessage: return Type::Text;
             case ExprKind::Variable: {
                 auto it = variables.find(expr->value);
                 if (it == variables.end() || it->second == Type::Invalid)
@@ -892,6 +900,30 @@ private:
                 variables[s.name] = Type::Invalid; break;
             case StmtKind::FileErase:
                 if (infer(s.expression, variables, s) != Type::Text) fail(s, "erasefile path must be text");
+                break;
+            case StmtKind::Attempt: {
+                const auto before = variables;
+                auto attemptVariables = variables;
+                auto catchVariables = variables;
+                auto attemptDeclarations = declarations;
+                auto catchDeclarations = declarations;
+                analyzeBlock(s.body, attemptVariables, attemptDeclarations, returnType, inFunction);
+                analyzeBlock(s.otherwiseBody, catchVariables, catchDeclarations, returnType, inFunction);
+                for (const auto& entry : before) {
+                    const auto attemptIt = attemptVariables.find(entry.first);
+                    const auto catchIt = catchVariables.find(entry.first);
+                    if (attemptIt == attemptVariables.end() || catchIt == catchVariables.end() ||
+                        attemptIt->second == Type::Invalid || catchIt->second == Type::Invalid)
+                        variables[entry.first] = Type::Invalid;
+                }
+                declarations.insert(attemptDeclarations.begin(), attemptDeclarations.end());
+                declarations.insert(catchDeclarations.begin(), catchDeclarations.end());
+                break;
+            }
+            case StmtKind::RaiseFailure:
+                if (infer(s.expression, variables, s) != Type::Text) fail(s, "raisefail requires a text message");
+                break;
+            case StmtKind::ClearFailure:
                 break;
             case StmtKind::StopCycle:
             case StmtKind::SkipCycle:
@@ -1126,6 +1158,7 @@ public:
 private:
     const IRProgram& program_;
     std::size_t loopId_ = 0;
+    std::size_t errorScopeId_ = 0;
     static std::string runtime() {
         return R"C(
 #include <stdio.h>
@@ -1133,11 +1166,15 @@ private:
 #include <string.h>
 #include <math.h>
 #include <limits.h>
+#include <setjmp.h>
 
 typedef struct NexList NexList;
 typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; FILE *file; } NexValue;
 struct NexList { size_t length; size_t capacity; NexValue *items; };
 enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6 };
+typedef struct NexErrorFrame { jmp_buf environment; struct NexErrorFrame *previous; } NexErrorFrame;
+static NexErrorFrame *nv_active_error_frame = NULL;
+static char nv_last_error[1024] = "";
 
 typedef struct NexAllocation {
     void *memory;
@@ -1145,7 +1182,9 @@ typedef struct NexAllocation {
 } NexAllocation;
 static NexAllocation *nv_allocations = NULL;
 static void nv_arithmetic_error(const char *message) {
-    fprintf(stderr, "NexLang runtime: %s\\n", message);
+    snprintf(nv_last_error, sizeof(nv_last_error), "%s", message ? message : "unknown failure");
+    if (nv_active_error_frame) longjmp(nv_active_error_frame->environment, 1);
+    fprintf(stderr, "NexLang runtime: %s\\n", nv_last_error);
     exit(1);
 }
 static void nv_release_allocations(void) {
@@ -1203,6 +1242,10 @@ static NexValue nv_checked_decimal(double x) {
 }
 static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL,NULL}; return v; }
 static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL,NULL}; return v; }
+static void nv_raise_failure(NexValue message) {
+    if (message.kind != NV_TEXT) nv_arithmetic_error("raisefail requires a text message");
+    nv_arithmetic_error(message.text);
+}
 static NexValue nv_list(void) {
     NexValue value = {NV_LIST,0,0.0,0,NULL,NULL,NULL};
     value.list = (NexList *)nv_allocate(sizeof(NexList));
@@ -1415,6 +1458,7 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case ExprKind::Text: return "nv_text(\"" + cString(expr->value) + "\")";
             case ExprKind::Flag: return "nv_flag(" + expr->value + ")";
             case ExprKind::Empty: return "nv_empty()";
+            case ExprKind::FailureMessage: return "nv_text(nv_last_error)";
             case ExprKind::Variable: return variableName(expr->value, parameters);
             case ExprKind::Unary:
                 return std::string(expr->value == "not" ? "nv_not(" : "nv_neg(") + emitExpression(expr->left, parameters) + ")";
@@ -1474,6 +1518,27 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << "nv_file_close(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
             case StmtKind::FileErase:
                 indent(out,depth); out << "nv_file_erase(" << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::Attempt: {
+                const auto id = errorScopeId_++;
+                const auto frame = "_nex_error_frame_" + std::to_string(id);
+                indent(out,depth); out << "{\n";
+                indent(out,depth+1); out << "NexErrorFrame " << frame << ";\n";
+                indent(out,depth+1); out << frame << ".previous = nv_active_error_frame;\n";
+                indent(out,depth+1); out << "nv_active_error_frame = &" << frame << ";\n";
+                indent(out,depth+1); out << "if (setjmp(" << frame << ".environment) == 0) {\n";
+                emitBlock(out,s.body,depth+2,parameters);
+                indent(out,depth+1); out << "} else {\n";
+                indent(out,depth+2); out << "nv_active_error_frame = " << frame << ".previous;\n";
+                emitBlock(out,s.otherwiseBody,depth+2,parameters);
+                indent(out,depth+1); out << "}\n";
+                indent(out,depth+1); out << "nv_active_error_frame = " << frame << ".previous;\n";
+                indent(out,depth); out << "}\n";
+                break;
+            }
+            case StmtKind::RaiseFailure:
+                indent(out,depth); out << "nv_raise_failure(" << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::ClearFailure:
+                indent(out,depth); out << "nv_last_error[0] = '\\0';\n"; break;
             case StmtKind::StopCycle:
                 indent(out,depth); out << "break;\n"; break;
             case StmtKind::SkipCycle:

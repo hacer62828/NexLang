@@ -18,8 +18,12 @@ add_test(NAME valid_core_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/core.nex)
 add_test(NAME valid_math_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/math.nex)
+add_test(NAME valid_function_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nex)
+add_test(NAME valid_overflow_runtime_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nex)
 
-foreach(case_name IN ITEMS rust_fn rust_let rust_if rust_type rust_true type_mismatch unknown_storage wrong_function_call)
+foreach(case_name IN ITEMS rust_fn rust_let rust_if rust_type rust_true type_mismatch unknown_storage wrong_function_call conditional_scope too_large_integer)
   add_test(NAME invalid_${case_name}
     COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/invalid/${case_name}.nex)
   set_tests_properties(invalid_${case_name} PROPERTIES WILL_FAIL TRUE)
@@ -36,3 +40,21 @@ set_tests_properties(native_math_output PROPERTIES DEPENDS native_math_build)
 
 add_test(NAME native_core_build
   COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/core.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_core_test)
+
+add_test(NAME native_function_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_function_test)
+add_test(NAME native_function_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_function_test
+    -DEXPECTED=42
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_function_output PROPERTIES DEPENDS native_function_build)
+
+add_test(NAME native_overflow_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_overflow_test)
+add_test(NAME native_overflow_check
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_overflow_test
+    "-DEXPECTED=whole-number addition overflow"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_failure.cmake)
+set_tests_properties(native_overflow_check PROPERTIES DEPENDS native_overflow_build)

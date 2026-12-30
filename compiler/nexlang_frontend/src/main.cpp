@@ -1164,7 +1164,7 @@ private:
                 const auto target = requireVariable(s.name, variables, s);
                 const auto actual = infer(s.expression, variables, s);
                 if (!compatible(actual, target)) fail(s, "assigned value kind does not match storage '" + s.name + "'");
-                s.declaredType = target;
+                s.expression->inferredType = target;
                 break;
             }
             case StmtKind::StorageRead: {
@@ -1237,7 +1237,7 @@ private:
                 const auto actual = s.expression->kind == ExprKind::Empty ? Type::Empty : infer(s.expression, variables, s);
                 if (s.expression->kind == ExprKind::Empty) s.expression->inferredType = Type::Empty;
                 if (!compatible(actual, returnType)) fail(s, "function must return " + typeName(returnType) + ", not " + typeName(actual));
-                s.declaredType = returnType;
+                s.expression->inferredType = returnType;
                 break;
             }
             case StmtKind::FunctionCall: {
@@ -2280,8 +2280,8 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case StmtKind::StorageCreate:
                 indent(out,depth);
                 if (s.declaredType == Type::Record) out << var(s.name) << " = nv_record();\n";
-                else if (s.declaredType == Type::Byte) out << var(s.name) << " = nv_byte(" << emitExpression(s.expression,parameters) << ");\n";
-                else if (s.declaredType == Type::Letter) out << var(s.name) << " = nv_letter(" << emitExpression(s.expression,parameters) << ");\n";
+                else if (s.expression->inferredType == Type::Byte) out << var(s.name) << " = nv_byte(" << emitExpression(s.expression,parameters) << ");\n";
+                else if (s.expression->inferredType == Type::Letter) out << var(s.name) << " = nv_letter(" << emitExpression(s.expression,parameters) << ");\n";
                 else out << var(s.name) << " = " << emitExpression(s.expression,parameters) << ";\n";
                 break;
             case StmtKind::StorageSet:
@@ -2319,8 +2319,8 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 break;
             case StmtKind::Return:
                 indent(out,depth);
-                if (currentFunctionReturnType_ == Type::Byte) out << "return nv_byte(" << emitExpression(s.expression,parameters) << ");\n";
-                else if (currentFunctionReturnType_ == Type::Letter) out << "return nv_letter(" << emitExpression(s.expression,parameters) << ");\n";
+                if (s.expression->inferredType == Type::Byte) out << "return nv_byte(" << emitExpression(s.expression,parameters) << ");\n";
+                else if (s.expression->inferredType == Type::Letter) out << "return nv_letter(" << emitExpression(s.expression,parameters) << ");\n";
                 else out << "return " << emitExpression(s.expression,parameters) << ";\n";
                 break;
             case StmtKind::FunctionCall: {

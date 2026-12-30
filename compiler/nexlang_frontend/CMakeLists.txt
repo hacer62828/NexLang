@@ -63,9 +63,28 @@ add_test(NAME native_vocabulary_expansion_output
 condition works
 40
 40
-loop"
+loop
+4
+1
+3
+[1, 2, 3]"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
 set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS native_vocabulary_expansion_build)
+
+
+add_test(NAME valid_collections_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/collections.nexl)
+add_test(NAME native_collections_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/collections.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_collections_test)
+add_test(NAME native_collections_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_collections_test
+    "-DEXPECTED=4
+1
+3
+[1, 2, 3]"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_collections_output PROPERTIES DEPENDS native_collections_build)
 
 add_test(NAME valid_text_input_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_input.nexl)

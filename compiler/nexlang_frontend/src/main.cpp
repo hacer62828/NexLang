@@ -132,7 +132,7 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, Invalid };
+enum class Type { Text, Number, Decimal, Flag, Empty, List, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -140,6 +140,8 @@ std::string typeName(Type type) {
         case Type::Decimal: return "decimal";
         case Type::Flag: return "flag";
         case Type::Empty: return "empty";
+        case Type::List: return "list";
+        case Type::Dynamic: return "raw";
         case Type::Invalid: return "invalid";
     }
     return "invalid";
@@ -151,6 +153,8 @@ Type parseType(const Token& token) {
     if (token.value == "decimal" || token.value == "decimalval") return Type::Decimal;
     if (token.value == "flag" || token.value == "truthval") return Type::Flag;
     if (token.value == "empty" || token.value == "emptyval") return Type::Empty;
+    if (token.value == "listval") return Type::List;
+    if (token.value == "rawval") return Type::Dynamic;
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
 
@@ -173,7 +177,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -316,6 +320,35 @@ public:
     Statement parse() {
         requireWord("when"); requireWord("local"); requireWord("entity");
         if (phrase({"start","action"})) return parseAction();
+        if (takeWord("packvals")) {
+            Statement s = base(StmtKind::ListCreate); requireWord("values"); s.arguments = readList();
+            requireWord("into"); s.name = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("addval")) {
+            Statement s = base(StmtKind::ListAdd); s.expression = readGroup(); requireWord("into");
+            s.name = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("takeval")) {
+            Statement s = base(StmtKind::ListGet); requireWord("from"); s.name = readName();
+            requireWord("at"); s.expression = readGroup(); requireWord("result"); requireWord("stores");
+            requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("dropval")) {
+            Statement s = base(StmtKind::ListDrop); requireWord("from"); s.name = readName();
+            requireWord("at"); s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (takeWord("sortvals")) {
+            Statement s = base(StmtKind::ListSort); s.name = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("findval")) {
+            Statement s = base(StmtKind::ListFind); s.expression = readGroup(); requireWord("in");
+            s.name = readName(); requireWord("result"); requireWord("stores"); requireWord("into");
+            s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("countvals")) {
+            Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
         if (takeWord("sayforth")) {
             Statement s = base(StmtKind::Print); s.expression = readGroup(); ensureEnd(); return s;
         }
@@ -692,9 +725,10 @@ public:
 private:
     SemanticResult result_;
     int loopDepth_ = 0;
-    static bool numeric(Type type) { return type == Type::Number || type == Type::Decimal; }
+    static bool numeric(Type type) { return type == Type::Number || type == Type::Decimal || type == Type::Dynamic; }
     static bool compatible(Type actual, Type expected) {
-        return actual == expected || (actual == Type::Number && expected == Type::Decimal);
+        return actual == expected || actual == Type::Dynamic || expected == Type::Dynamic ||
+            (actual == Type::Number && expected == Type::Decimal);
     }
     [[noreturn]] static void fail(const Statement& s, const std::string& message) {
         throw Error(message, s.line, s.column);
@@ -786,6 +820,37 @@ private:
                 infer(s.expression, variables, s); break;
             case StmtKind::Input:
                 assign(s.name, Type::Text, variables, declarations, s, true); break;
+            case StmtKind::ListCreate: {
+                if (variables.count(s.name) && variables.at(s.name) != Type::Invalid)
+                    fail(s, "storage '" + s.name + "' already exists");
+                for (const auto& item : s.arguments) infer(item, variables, s);
+                variables[s.name] = Type::List; declarations.insert(s.name); break;
+            }
+            case StmtKind::ListAdd: {
+                if (requireVariable(s.name, variables, s) != Type::List) fail(s, "addval requires list storage");
+                infer(s.expression, variables, s); break;
+            }
+            case StmtKind::ListGet: {
+                if (requireVariable(s.name, variables, s) != Type::List) fail(s, "takeval requires list storage");
+                if (!numeric(infer(s.expression, variables, s))) fail(s, "takeval index must be numeric");
+                assign(s.action, Type::Dynamic, variables, declarations, s, true); break;
+            }
+            case StmtKind::ListDrop: {
+                if (requireVariable(s.name, variables, s) != Type::List) fail(s, "dropval requires list storage");
+                if (!numeric(infer(s.expression, variables, s))) fail(s, "dropval index must be numeric");
+                break;
+            }
+            case StmtKind::ListSort:
+                if (requireVariable(s.name, variables, s) != Type::List) fail(s, "sortvals requires list storage");
+                break;
+            case StmtKind::ListFind: {
+                if (requireVariable(s.name, variables, s) != Type::List) fail(s, "findval requires list storage");
+                infer(s.expression, variables, s);
+                assign(s.action, Type::Number, variables, declarations, s, true); break;
+            }
+            case StmtKind::ListCount:
+                if (requireVariable(s.name, variables, s) != Type::List) fail(s, "countvals requires list storage");
+                assign(s.action, Type::Number, variables, declarations, s, true); break;
             case StmtKind::StopCycle:
             case StmtKind::SkipCycle:
                 if (loopDepth_ == 0) fail(s, "loop-control commands can only be used inside a repetition");
@@ -1027,8 +1092,10 @@ private:
 #include <math.h>
 #include <limits.h>
 
-typedef struct { int kind; long long integer; double decimal; int flag; const char *text; } NexValue;
-enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4 };
+typedef struct NexList NexList;
+typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; } NexValue;
+struct NexList { size_t length; size_t capacity; NexValue *items; };
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5 };
 
 typedef struct NexAllocation {
     void *memory;
@@ -1085,15 +1152,33 @@ static long long nv_checked_mul(long long a, long long b) {
     }
     return a * b;
 }
-static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL}; return v; }
-static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL}; return v; }
-static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL}; return v; }
+static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL,NULL}; return v; }
+static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL,NULL}; return v; }
+static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL,NULL}; return v; }
 static NexValue nv_checked_decimal(double x) {
     if (!isfinite(x)) nv_arithmetic_error("decimal operation produced a non-finite value");
     return nv_decimal(x);
 }
-static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL}; return v; }
-static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : ""}; return v; }
+static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL,NULL}; return v; }
+static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "",NULL}; return v; }
+static NexValue nv_list(void) {
+    NexValue value = {NV_LIST,0,0.0,0,NULL,NULL};
+    value.list = (NexList *)nv_allocate(sizeof(NexList));
+    value.list->length = 0; value.list->capacity = 4;
+    value.list->items = (NexValue *)nv_allocate(value.list->capacity * sizeof(NexValue));
+    return value;
+}
+static void nv_list_push(NexValue list, NexValue item) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("addval target is not a list");
+    if (list.list->length == list.list->capacity) {
+        size_t next = list.list->capacity * 2;
+        if (next < list.list->capacity || next > ((size_t)-1) / sizeof(NexValue)) nv_arithmetic_error("list capacity overflow");
+        NexValue *items = (NexValue *)nv_allocate(next * sizeof(NexValue));
+        memcpy(items, list.list->items, list.list->length * sizeof(NexValue));
+        list.list->items = items; list.list->capacity = next;
+    }
+    list.list->items[list.list->length++] = item;
+}
 static NexValue nv_read_text(void) {
     char buffer[4096];
     if (!fgets(buffer, sizeof(buffer), stdin)) return nv_text("");
@@ -1155,6 +1240,7 @@ static NexValue nv_pow(NexValue a, NexValue b) {
 }
 static int nv_equal(NexValue a, NexValue b) {
     if (a.kind == NV_TEXT && b.kind == NV_TEXT) return strcmp(a.text,b.text) == 0;
+    if (a.kind == NV_LIST && b.kind == NV_LIST) return a.list == b.list;
     if ((a.kind == NV_NUMBER || a.kind == NV_DECIMAL) && (b.kind == NV_NUMBER || b.kind == NV_DECIMAL))
         return nv_as_decimal(a) == nv_as_decimal(b);
     if (a.kind == NV_FLAG && b.kind == NV_FLAG) return a.flag == b.flag;
@@ -1166,17 +1252,67 @@ static NexValue nv_lt(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) 
 static NexValue nv_gt(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) > nv_as_decimal(b)); }
 static NexValue nv_le(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) <= nv_as_decimal(b)); }
 static NexValue nv_ge(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) >= nv_as_decimal(b)); }
+static long long nv_list_index(NexValue index) {
+    if (index.kind != NV_NUMBER && index.kind != NV_DECIMAL) nv_arithmetic_error("list index must be numeric");
+    double n = nv_as_decimal(index);
+    if (!isfinite(n) || n < 0.0 || n > (double)LLONG_MAX) nv_arithmetic_error("list index is out of range");
+    return (long long)n;
+}
+static NexValue nv_list_get(NexValue list, NexValue index) {
+    long long i = nv_list_index(index);
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("takeval target is not a list");
+    if ((size_t)i >= list.list->length) nv_arithmetic_error("takeval index is outside the list");
+    return list.list->items[i];
+}
+static void nv_list_drop(NexValue list, NexValue index) {
+    long long i = nv_list_index(index);
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("dropval target is not a list");
+    if ((size_t)i >= list.list->length) nv_arithmetic_error("dropval index is outside the list");
+    memmove(&list.list->items[i], &list.list->items[i + 1], (list.list->length - (size_t)i - 1) * sizeof(NexValue));
+    --list.list->length;
+}
+static long long nv_list_count(NexValue list) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("countvals target is not a list");
+    if (list.list->length > (size_t)LLONG_MAX) nv_arithmetic_error("list is too large to count");
+    return (long long)list.list->length;
+}
+static long long nv_list_find(NexValue list, NexValue sought) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("findval target is not a list");
+    for (size_t i = 0; i < list.list->length; ++i) if (nv_equal(list.list->items[i], sought)) return (long long)i;
+    return -1;
+}
+static int nv_list_compare(const void *left, const void *right) {
+    const NexValue a = *(const NexValue *)left, b = *(const NexValue *)right;
+    if ((a.kind == NV_NUMBER || a.kind == NV_DECIMAL) && (b.kind == NV_NUMBER || b.kind == NV_DECIMAL)) {
+        const double x = nv_as_decimal(a), y = nv_as_decimal(b);
+        return (x > y) - (x < y);
+    }
+    if (a.kind == NV_TEXT && b.kind == NV_TEXT) return strcmp(a.text,b.text);
+    nv_arithmetic_error("sortvals requires a list containing only numbers or only text values");
+    return 0;
+}
+static void nv_list_sort(NexValue list) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("sortvals target is not a list");
+    qsort(list.list->items, list.list->length, sizeof(NexValue), nv_list_compare);
+}
 static long long nv_count(NexValue x) { return x.kind == NV_NUMBER ? x.integer : (long long)nv_as_decimal(x); }
-static void nv_print(NexValue x) {
+static void nv_print_value(NexValue x) {
     switch (x.kind) {
         case NV_NUMBER: printf("%lld", x.integer); break;
         case NV_DECIMAL: printf("%.15g", x.decimal); break;
         case NV_FLAG: fputs(x.flag ? "enabled" : "disabled", stdout); break;
         case NV_TEXT: fputs(x.text ? x.text : "", stdout); break;
+        case NV_LIST:
+            fputc('[', stdout);
+            if (x.list) for (size_t i = 0; i < x.list->length; ++i) {
+                if (i) fputs(", ", stdout);
+                nv_print_value(x.list->items[i]);
+            }
+            fputc(']', stdout); break;
         default: fputs("empty", stdout); break;
     }
-    putchar('\n');
 }
+static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
 )C";
     }
     static std::string parameterList(const IRFunction& function) {
@@ -1224,6 +1360,24 @@ static void nv_print(NexValue x) {
                 indent(out,depth); out << "nv_print(" << emitExpression(s.expression,parameters) << ");\n"; break;
             case StmtKind::Input:
                 indent(out,depth); out << var(s.name) << " = nv_read_text();\n"; break;
+            case StmtKind::ListCreate:
+                indent(out,depth); out << var(s.name) << " = nv_list();\n";
+                for (const auto& item : s.arguments) {
+                    indent(out,depth); out << "nv_list_push(" << var(s.name) << ", " << emitExpression(item,parameters) << ");\n";
+                }
+                break;
+            case StmtKind::ListAdd:
+                indent(out,depth); out << "nv_list_push(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::ListGet:
+                indent(out,depth); out << var(s.action) << " = nv_list_get(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::ListDrop:
+                indent(out,depth); out << "nv_list_drop(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::ListSort:
+                indent(out,depth); out << "nv_list_sort(" << var(s.name) << ");\n"; break;
+            case StmtKind::ListFind:
+                indent(out,depth); out << var(s.action) << " = nv_number(nv_list_find(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << "));\n"; break;
+            case StmtKind::ListCount:
+                indent(out,depth); out << var(s.action) << " = nv_number(nv_list_count(" << var(s.name) << "));\n"; break;
             case StmtKind::StopCycle:
                 indent(out,depth); out << "break;\n"; break;
             case StmtKind::SkipCycle:

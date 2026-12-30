@@ -1,0 +1,11 @@
+when local entity packvals values (4, 1, 3) into "numbers"
+when local entity addval (2) into "numbers"
+when local entity countvals "numbers" result stores into "amount"
+when local entity sayforth ("amount")
+when local entity takeval from "numbers" at (1) result stores into "chosen"
+when local entity sayforth ("chosen")
+when local entity findval (3) in "numbers" result stores into "position"
+when local entity sayforth ("position")
+when local entity dropval from "numbers" at (0)
+when local entity sortvals "numbers"
+when local entity sayforth ("numbers")

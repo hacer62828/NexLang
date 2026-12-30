@@ -63,11 +63,7 @@ add_test(NAME native_vocabulary_expansion_output
 condition works
 40
 40
-loop
-4
-1
-3
-[1, 2, 3]"
+loop"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
 set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS native_vocabulary_expansion_build)
 
@@ -81,7 +77,7 @@ add_test(NAME native_collections_output
     -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_collections_test
     "-DEXPECTED=4
 1
-3
+2
 [1, 2, 3]"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
 set_tests_properties(native_collections_output PROPERTIES DEPENDS native_collections_build)

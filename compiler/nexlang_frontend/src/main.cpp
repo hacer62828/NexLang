@@ -160,7 +160,7 @@ Type parseType(const Token& token) {
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
 
-enum class ExprKind { Number, Decimal, Text, Flag, Empty, FailureMessage, Variable, Unary, Binary };
+enum class ExprKind { Number, Decimal, Infinity, Text, Flag, Empty, FailureMessage, Variable, Unary, Binary };
 struct Expr;
 using ExprPtr = std::shared_ptr<Expr>;
 struct Expr {
@@ -195,7 +195,7 @@ struct Program { std::vector<Statement> statements; };
 class ExpressionParser {
 public:
     explicit ExpressionParser(const std::vector<Token>& tokens) : tokens_(tokens) {}
-    ExprPtr parse() { return parseOr(); }
+    ExprPtr parse() { return parseDeduction(); }
     bool done() const { return index_ == tokens_.size(); }
 private:
     const std::vector<Token>& tokens_;
@@ -210,6 +210,14 @@ private:
     }
     [[noreturn]] void fail(const std::string& message) const {
         throw Error(message + " (found '" + current().value + "')", current().line, current().column);
+    }
+    ExprPtr parseDeduction() {
+        auto expr = parseOr();
+        if (takeWord("deductive_conclusion_marker"))
+            return makeExpr(ExprKind::Binary, "implies", expr, parseOr(), expr->line, expr->column);
+        if (takeWord("premise_origin_marker"))
+            return makeExpr(ExprKind::Binary, "because", expr, parseOr(), expr->line, expr->column);
+        return expr;
     }
     ExprPtr parseOr() {
         auto expr = parseXor();
@@ -289,6 +297,21 @@ private:
         return parsePrimary();
     }
     ExprPtr parsePrimary() {
+        if (is(TokenKind::Word,"unbounded_magnitude_marker")) {
+            const auto token = current(); ++index_;
+            return makeExpr(ExprKind::Infinity, "", {}, {}, token.line, token.column);
+        }
+        if (is(TokenKind::Word,"cumulative_aggregation_operator") || is(TokenKind::Word,"multiplicative_aggregation_operator")) {
+            const auto token = current();
+            const std::string aggregate = token.value == "cumulative_aggregation_operator" ? "sum" : "product";
+            ++index_;
+            if (!is(TokenKind::Symbol,"(")) fail("expected '(' after aggregation operator");
+            ++index_;
+            auto value = parseOr();
+            if (!is(TokenKind::Symbol,")")) fail("expected ')' after aggregation value");
+            ++index_;
+            return makeExpr(ExprKind::Unary, aggregate, value, {}, token.line, token.column);
+        }
         if (is(TokenKind::Number)) {
             const auto token = current(); ++index_;
             const bool decimal = token.value.find('.') != std::string::npos;
@@ -783,6 +806,7 @@ private:
                     fail(owner, "decimal literal is outside the supported range");
                 }
                 return Type::Decimal;
+            case ExprKind::Infinity: return Type::Decimal;
             case ExprKind::Text: return Type::Text;
             case ExprKind::Flag: return Type::Flag;
             case ExprKind::Empty: return Type::Empty;
@@ -799,6 +823,10 @@ private:
                     if (inner != Type::Flag) fail(owner, "'not' requires a flag value");
                     return Type::Flag;
                 }
+                if (expr->value == "sum" || expr->value == "product") {
+                    if (inner != Type::List) fail(owner, "aggregation operators require list storage");
+                    return Type::Dynamic;
+                }
                 if (!numeric(inner)) fail(owner, "unary minus requires a number or decimal");
                 return inner;
             }
@@ -806,7 +834,7 @@ private:
                 const Type left = infer(expr->left, variables, owner);
                 const Type right = infer(expr->right, variables, owner);
                 const auto& op = expr->value;
-                        if (op == "and" || op == "or" || op == "xor") {
+                        if (op == "and" || op == "or" || op == "xor" || op == "implies" || op == "because") {
                     if (left != Type::Flag || right != Type::Flag) fail(owner, "logical operators require flag values");
                     return Type::Flag;
                 }
@@ -1329,6 +1357,8 @@ static NexValue nv_not(NexValue x) { return nv_flag(!nv_truth(x)); }
 static NexValue nv_and(NexValue a, NexValue b) { return nv_flag(nv_truth(a) && nv_truth(b)); }
 static NexValue nv_or(NexValue a, NexValue b) { return nv_flag(nv_truth(a) || nv_truth(b)); }
 static NexValue nv_xor(NexValue a, NexValue b) { return nv_flag(nv_truth(a) != nv_truth(b)); }
+static NexValue nv_implies(NexValue a, NexValue b) { return nv_flag(!nv_truth(a) || nv_truth(b)); }
+static NexValue nv_because(NexValue a, NexValue b) { return nv_flag(!nv_truth(b) || nv_truth(a)); }
 static NexValue nv_add(NexValue a, NexValue b) {
     if (a.kind == NV_TEXT && b.kind == NV_TEXT) {
         size_t al = strlen(a.text), bl = strlen(b.text);
@@ -1422,6 +1452,26 @@ static void nv_list_sort(NexValue list) {
     if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("sortvals target is not a list");
     qsort(list.list->items, list.list->length, sizeof(NexValue), nv_list_compare);
 }
+static NexValue nv_list_sum(NexValue list) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("cumulative_aggregation_operator requires a list");
+    NexValue result = nv_number(0);
+    for (size_t i = 0; i < list.list->length; ++i) {
+        NexValue item = list.list->items[i];
+        if (item.kind != NV_NUMBER && item.kind != NV_DECIMAL) nv_arithmetic_error("list sum requires only numeric values");
+        result = nv_add(result, item);
+    }
+    return result;
+}
+static NexValue nv_list_product(NexValue list) {
+    if (list.kind != NV_LIST || !list.list) nv_arithmetic_error("multiplicative_aggregation_operator requires a list");
+    NexValue result = nv_number(1);
+    for (size_t i = 0; i < list.list->length; ++i) {
+        NexValue item = list.list->items[i];
+        if (item.kind != NV_NUMBER && item.kind != NV_DECIMAL) nv_arithmetic_error("list product requires only numeric values");
+        result = nv_mul(result, item);
+    }
+    return result;
+}
 static long long nv_count(NexValue x) { return x.kind == NV_NUMBER ? x.integer : (long long)nv_as_decimal(x); }
 static void nv_print_value(NexValue x) {
     switch (x.kind) {
@@ -1455,18 +1505,24 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
         switch (expr->kind) {
             case ExprKind::Number: return "nv_number(" + expr->value + "LL)";
             case ExprKind::Decimal: return "nv_decimal(" + expr->value + ")";
+            case ExprKind::Infinity: return "nv_decimal(INFINITY)";
             case ExprKind::Text: return "nv_text(\"" + cString(expr->value) + "\")";
             case ExprKind::Flag: return "nv_flag(" + expr->value + ")";
             case ExprKind::Empty: return "nv_empty()";
             case ExprKind::FailureMessage: return "nv_text(nv_last_error)";
             case ExprKind::Variable: return variableName(expr->value, parameters);
-            case ExprKind::Unary:
-                return std::string(expr->value == "not" ? "nv_not(" : "nv_neg(") + emitExpression(expr->left, parameters) + ")";
+            case ExprKind::Unary: {
+                std::string helper = "nv_neg";
+                if (expr->value == "not") helper = "nv_not";
+                else if (expr->value == "sum") helper = "nv_list_sum";
+                else if (expr->value == "product") helper = "nv_list_product";
+                return helper + "(" + emitExpression(expr->left, parameters) + ")";
+            }
             case ExprKind::Binary: {
                 static const std::map<std::string,std::string> helpers = {
                     {"+","nv_add" }, {"-","nv_sub"}, {"*","nv_mul"}, {"/","nv_div"}, {"%","nv_mod"}, {"^","nv_pow"},
                     {"==","nv_eq"}, {"!=","nv_ne"}, {"<","nv_lt"}, {">","nv_gt"}, {"<=","nv_le"}, {">=","nv_ge"},
-                    {"and","nv_and"}, {"or","nv_or"}, {"xor","nv_xor"}
+                    {"and","nv_and"}, {"or","nv_or"}, {"xor","nv_xor"}, {"implies","nv_implies"}, {"because","nv_because"}
                 };
                 auto it = helpers.find(expr->value);
                 if (it == helpers.end()) throw Error("internal code generator: unknown operator " + expr->value);

@@ -1,0 +1,6 @@
+when local entity packvals values (1, 2, 3) into "numbers"
+when local entity sayforth (cumulative_aggregation_operator ("numbers"))
+when local entity sayforth (multiplicative_aggregation_operator ("numbers"))
+when local entity sayforth (enabled deductive_conclusion_marker disabled)
+when local entity sayforth (enabled premise_origin_marker disabled)
+when local entity sayforth (unbounded_magnitude_marker)

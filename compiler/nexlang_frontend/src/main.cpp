@@ -77,6 +77,9 @@ private:
         }
         if (pos_ >= source_.size()) throw Error("unterminated ## text literal", line, column);
         step(); step();
+        // Quotes immediately inside ## delimiters are wrappers, not text content.
+        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+            value = value.substr(1, value.size() - 2);
         return {TokenKind::Text, value, line, column};
     }
     Token readName() {

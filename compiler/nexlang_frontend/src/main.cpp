@@ -1,6 +1,12 @@
 #include <cctype>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <map>
+#include <memory>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -9,170 +15,1057 @@
 #include <vector>
 
 namespace nex {
-enum class Kind { Word, Name, Text, Number, Symbol, Newline, End };
-struct Token { Kind kind; std::string value; std::size_t line, column; };
+
 struct Error : std::runtime_error {
     std::size_t line, column;
-    Error(const std::string& message, std::size_t l, std::size_t c)
+    Error(const std::string& message, std::size_t l = 1, std::size_t c = 1)
         : std::runtime_error(message), line(l), column(c) {}
 };
+
+enum class TokenKind { Word, Name, Text, Number, Symbol, Newline, End };
+struct Token { TokenKind kind; std::string value; std::size_t line, column; };
 
 class Lexer {
 public:
     explicit Lexer(const std::string& source) : source_(source) {}
     std::vector<Token> run() {
-        std::vector<Token> out;
+        std::vector<Token> tokens;
         while (pos_ < source_.size()) {
-            char ch = peek();
+            const char ch = peek();
             if (ch == ' ' || ch == '\t' || ch == '\r') { step(); continue; }
-            if (ch == '\n') { out.push_back({Kind::Newline, "\\n", line_, col_}); step(); continue; }
+            if (ch == '\n') { tokens.push_back({TokenKind::Newline, "\n", line_, column_}); step(); continue; }
             if (ch == '!' && next() == '!') { while (pos_ < source_.size() && peek() != '\n') step(); continue; }
-            if (ch == '#' && next() == '#') { out.push_back(read_text()); continue; }
-            if (ch == '"') { out.push_back(read_name()); continue; }
-            if (std::isdigit(static_cast<unsigned char>(ch))) { out.push_back(read_number()); continue; }
-            if (word_start(ch)) { out.push_back(read_word()); continue; }
-            if (symbol(ch)) { out.push_back(read_symbol()); continue; }
-            throw Error(std::string("unexpected character '") + ch + "'", line_, col_);
+            if (ch == '#' && next() == '#') { tokens.push_back(readText()); continue; }
+            if (ch == '"') { tokens.push_back(readName()); continue; }
+            if (std::isdigit(static_cast<unsigned char>(ch))) { tokens.push_back(readNumber()); continue; }
+            if (wordStart(ch)) { tokens.push_back(readWord()); continue; }
+            if (isSymbol(ch)) { tokens.push_back(readSymbol()); continue; }
+            throw Error(std::string("unexpected character '") + ch + "'", line_, column_);
         }
-        out.push_back({Kind::End, "<end>", line_, col_});
-        return out;
+        tokens.push_back({TokenKind::End, "<end>", line_, column_});
+        return tokens;
     }
 private:
-    const std::string& source_; std::size_t pos_ = 0, line_ = 1, col_ = 1;
+    const std::string& source_;
+    std::size_t pos_ = 0, line_ = 1, column_ = 1;
     char peek() const { return source_[pos_]; }
     char next() const { return pos_ + 1 < source_.size() ? source_[pos_ + 1] : '\0'; }
-    char step() { char c = source_[pos_++]; if (c == '\n') { ++line_; col_ = 1; } else ++col_; return c; }
-    static bool word_start(char c) { auto u = static_cast<unsigned char>(c); return std::isalpha(u) || c == '_' || u >= 0x80; }
-    static bool word_char(char c) { auto u = static_cast<unsigned char>(c); return std::isalnum(u) || c == '_' || u >= 0x80; }
-    static bool symbol(char c) { return std::string("()[]{},:+-*/%^=!<>").find(c) != std::string::npos; }
-    Token read_text() {
-        auto l = line_, c = col_; step(); step(); std::string value;
+    char step() {
+        const char ch = source_[pos_++];
+        if (ch == '\n') { ++line_; column_ = 1; } else { ++column_; }
+        return ch;
+    }
+    static bool wordStart(char ch) {
+        const auto u = static_cast<unsigned char>(ch);
+        return std::isalpha(u) || ch == '_' || u >= 0x80;
+    }
+    static bool wordChar(char ch) {
+        const auto u = static_cast<unsigned char>(ch);
+        return std::isalnum(u) || ch == '_' || u >= 0x80;
+    }
+    static bool isSymbol(char ch) {
+        return std::string("()[]{},:+-*/%^=!<>").find(ch) != std::string::npos;
+    }
+    Token readText() {
+        const auto line = line_, column = column_;
+        step(); step();
+        std::string value;
         while (pos_ < source_.size() && !(peek() == '#' && next() == '#')) {
-            if (peek() == '\n') throw Error("text literal cannot cross a line", line_, col_);
+            if (peek() == '\n') throw Error("text literals cannot cross a line", line_, column_);
             value += step();
         }
-        if (pos_ >= source_.size()) throw Error("unterminated ## text literal", l, c);
-        step(); step(); return {Kind::Text, value, l, c};
+        if (pos_ >= source_.size()) throw Error("unterminated ## text literal", line, column);
+        step(); step();
+        return {TokenKind::Text, value, line, column};
     }
-    Token read_name() {
-        auto l = line_, c = col_; step(); std::string value;
+    Token readName() {
+        const auto line = line_, column = column_;
+        step();
+        std::string value;
         while (pos_ < source_.size() && peek() != '"') {
-            if (peek() == '\n') throw Error("quoted name cannot cross a line", line_, col_);
+            if (peek() == '\n') throw Error("quoted names cannot cross a line", line_, column_);
             if (peek() == '\\') {
-                step(); if (pos_ >= source_.size()) throw Error("unfinished escape in quoted name", line_, col_);
-                char escaped = step(); if (escaped != '"' && escaped != '\\') throw Error("only quote and backslash escapes are supported", line_, col_ - 1);
+                step();
+                if (pos_ >= source_.size()) throw Error("unfinished escape in quoted name", line_, column_);
+                const char escaped = step();
+                if (escaped != '"' && escaped != '\\') throw Error("only quote and backslash escapes are supported", line_, column_ - 1);
                 value += escaped;
-            } else value += step();
+            } else {
+                value += step();
+            }
         }
-        if (pos_ >= source_.size()) throw Error("unterminated quoted name", l, c);
-        step(); if (value.empty()) throw Error("quoted name cannot be empty", l, c);
-        return {Kind::Name, value, l, c};
+        if (pos_ >= source_.size()) throw Error("unterminated quoted name", line, column);
+        step();
+        if (value.empty()) throw Error("quoted names cannot be empty", line, column);
+        return {TokenKind::Name, value, line, column};
     }
-    Token read_number() {
-        auto l = line_, c = col_; std::string value;
+    Token readNumber() {
+        const auto line = line_, column = column_;
+        std::string value;
         while (pos_ < source_.size() && std::isdigit(static_cast<unsigned char>(peek()))) value += step();
         if (pos_ + 1 < source_.size() && peek() == '.' && std::isdigit(static_cast<unsigned char>(next()))) {
-            value += step(); while (pos_ < source_.size() && std::isdigit(static_cast<unsigned char>(peek()))) value += step();
+            value += step();
+            while (pos_ < source_.size() && std::isdigit(static_cast<unsigned char>(peek()))) value += step();
         }
-        return {Kind::Number, value, l, c};
+        return {TokenKind::Number, value, line, column};
     }
-    Token read_word() {
-        auto l = line_, c = col_; std::string value;
-        while (pos_ < source_.size() && word_char(peek())) value += step();
-        static const std::unordered_set<std::string> rust = {
+    Token readWord() {
+        const auto line = line_, column = column_;
+        std::string value;
+        while (pos_ < source_.size() && wordChar(peek())) value += step();
+        static const std::unordered_set<std::string> rustKeywords = {
             "_","as","async","await","break","const","continue","crate","dyn","else","enum","extern","false","fn","for","if","impl","in","let","loop","match","mod","move","mut","pub","ref","return","self","Self","static","struct","super","trait","true","type","unsafe","use","where","while",
             "abstract","become","box","do","final","gen","macro","override","priv","try","typeof","unsized","virtual","yield","union","macro_rules","raw","safe"
         };
-        if (rust.count(value)) throw Error("Rust keyword spelling '" + value + "' is not part of NexLang", l, c);
-        return {Kind::Word, value, l, c};
+        if (rustKeywords.count(value)) throw Error("Rust keyword spelling '" + value + "' is not part of NexLang", line, column);
+        return {TokenKind::Word, value, line, column};
     }
-    Token read_symbol() {
-        auto l = line_, c = col_; std::string v(1, step());
-        if ((v == "=" || v == "!" || v == "<" || v == ">") && pos_ < source_.size() && peek() == '=') v += step();
-        return {Kind::Symbol, v, l, c};
+    Token readSymbol() {
+        const auto line = line_, column = column_;
+        std::string value(1, step());
+        if ((value == "=" || value == "!" || value == "<" || value == ">") && pos_ < source_.size() && peek() == '=') value += step();
+        return {TokenKind::Symbol, value, line, column};
     }
 };
 
-struct Node { std::string kind; std::vector<Node> children; };
-class LineParser {
-public:
-    explicit LineParser(const std::vector<Token>& t) : t_(t) {}
-    Node statement() {
-        word("when"); word("local"); word("entity");
-        if (phrase({"start","action"})) return action();
-        if (phrase({"create","storage"})) { name(); word("kind"); type(); word("value"); group(); end(); return {"simple",{}}; }
-        if (phrase({"change","storage"})) { name(); word("value"); group(); end(); return {"simple",{}}; }
-        if (phrase({"read","storage"})) { name(); word("result"); word("stores"); word("into"); name(); end(); return {"simple",{}}; }
-        if (phrase({"delete","storage"})) { name(); end(); return {"simple",{}}; }
-        if (phrase({"check","value"})) { name(); comparison(); expr(); word("then"); end(); return {"condition",{}}; }
-        if (phrase({"repeat","action"})) {
-            name();
-            if (take("count")) { kind(Kind::Number,"a repetition count"); word("times"); end(); return {"repetition",{}}; }
-            if (take("during")) { word("value"); name(); if (!phrase({"equal","to"}) && !take("equals")) fail("expected equals or equal to"); expr(); end(); return {"repetition",{}}; }
-            fail("expected count ... times or during value ...");
-        }
-        if (phrase({"create","function"})) { name(); word("inputs"); parameters(); word("returns"); type(); end(); return {"function",{}}; }
-        if (phrase({"result","returns"})) { group(); end(); return {"simple",{}}; }
-        if (phrase({"start","function"})) { name(); word("with"); word("values"); list(); word("result"); word("stores"); word("into"); name(); end(); return {"simple",{}}; }
-        if (phrase({"import","module"})) { name(); end(); return {"simple",{}}; }
-        fail("unsupported NexLang statement; expected a defined when local entity command");
+enum class Type { Text, Number, Decimal, Flag, Empty, Invalid };
+std::string typeName(Type type) {
+    switch (type) {
+        case Type::Text: return "text";
+        case Type::Number: return "number";
+        case Type::Decimal: return "decimal";
+        case Type::Flag: return "flag";
+        case Type::Empty: return "empty";
+        case Type::Invalid: return "invalid";
     }
-    bool done() const { return i_ == t_.size(); }
+    return "invalid";
+}
+Type parseType(const Token& token) {
+    if (token.kind != TokenKind::Word) throw Error("expected a NexLang kind", token.line, token.column);
+    if (token.value == "text") return Type::Text;
+    if (token.value == "number") return Type::Number;
+    if (token.value == "decimal") return Type::Decimal;
+    if (token.value == "flag") return Type::Flag;
+    if (token.value == "empty") return Type::Empty;
+    throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
+}
+
+enum class ExprKind { Number, Decimal, Text, Flag, Empty, Variable, Unary, Binary };
+struct Expr;
+using ExprPtr = std::shared_ptr<Expr>;
+struct Expr {
+    ExprKind kind;
+    std::string value;
+    ExprPtr left, right;
+    std::size_t line = 1, column = 1;
+};
+ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr right = {}, std::size_t line = 1, std::size_t column = 1) {
+    auto result = std::make_shared<Expr>();
+    result->kind = kind; result->value = std::move(value);
+    result->left = std::move(left); result->right = std::move(right);
+    result->line = line; result->column = column;
+    return result;
+}
+
+struct Parameter { std::string name; Type type; };
+enum class StmtKind { Print, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, Condition, RepeatCount, RepeatDuring, Function, Return, FunctionCall, Import };
+struct Statement {
+    StmtKind kind;
+    std::string name, action, module;
+    Type declaredType = Type::Empty;
+    ExprPtr expression;
+    std::vector<ExprPtr> arguments;
+    std::vector<Parameter> parameters;
+    std::vector<Statement> body, otherwiseBody;
+    std::size_t line = 1, column = 1;
+};
+struct Program { std::vector<Statement> statements; };
+
+class ExpressionParser {
+public:
+    explicit ExpressionParser(const std::vector<Token>& tokens) : tokens_(tokens) {}
+    ExprPtr parse() { return parseOr(); }
+    bool done() const { return index_ == tokens_.size(); }
 private:
-    const std::vector<Token>& t_; std::size_t i_ = 0;
-    const Token& cur() const { return t_[i_ < t_.size() ? i_ : t_.size()-1]; }
-    [[noreturn]] void fail(const std::string& s) const { throw Error(s + " (found '" + cur().value + "')", cur().line, cur().column); }
-    bool is(Kind k, const std::string& v = "") const { return i_ < t_.size() && cur().kind == k && (v.empty() || cur().value == v); }
-    bool take(const std::string& v) { if (is(Kind::Word,v)) { ++i_; return true; } return false; }
-    void word(const std::string& v) { if (!take(v)) fail("expected '"+v+"'"); }
-    bool phrase(std::initializer_list<const char*> words) { auto p=i_; for (auto w:words) { if (p>=t_.size() || t_[p].kind!=Kind::Word || t_[p].value!=w) return false; ++p; } i_=p; return true; }
-    void kind(Kind k,const std::string& d) { if (!is(k)) fail("expected "+d); ++i_; }
-    std::string name() { if (!is(Kind::Name)) fail("expected a quoted name"); auto v=cur().value; ++i_; return v; }
-    void end() { if (i_ != t_.size()) fail("unexpected tokens at end of statement"); }
-    void type() { if (!is(Kind::Word)) fail("expected a NexLang kind"); auto v=cur().value; ++i_; static const std::unordered_set<std::string> ok={"text","number","decimal","flag","letter","list","object","empty"}; if (!ok.count(v)) throw Error("unknown NexLang kind '"+v+"'",t_[i_-1].line,t_[i_-1].column); }
-    void primary() {
-        if (is(Kind::Number)||is(Kind::Text)||is(Kind::Name)) { ++i_; return; }
-        if (take("enabled")||take("disabled")) return;
-        if (is(Kind::Word)) { ++i_; return; }
-        if (is(Kind::Symbol,"(")) { ++i_; expr(); if(!is(Kind::Symbol,")")) fail("expected ')' in expression"); ++i_; return; }
+    const std::vector<Token>& tokens_;
+    std::size_t index_ = 0;
+    const Token& current() const { return tokens_[index_ < tokens_.size() ? index_ : tokens_.size() - 1]; }
+    bool is(TokenKind kind, const std::string& value = "") const {
+        return index_ < tokens_.size() && current().kind == kind && (value.empty() || current().value == value);
+    }
+    bool takeWord(const std::string& value) {
+        if (is(TokenKind::Word, value)) { ++index_; return true; }
+        return false;
+    }
+    [[noreturn]] void fail(const std::string& message) const {
+        throw Error(message + " (found '" + current().value + "')", current().line, current().column);
+    }
+    ExprPtr parseOr() {
+        auto expr = parseAnd();
+        while (takeWord("or")) expr = makeExpr(ExprKind::Binary, "or", expr, parseAnd(), expr->line, expr->column);
+        return expr;
+    }
+    ExprPtr parseAnd() {
+        auto expr = parseCompare();
+        while (takeWord("and")) expr = makeExpr(ExprKind::Binary, "and", expr, parseCompare(), expr->line, expr->column);
+        return expr;
+    }
+    ExprPtr parseCompare() {
+        auto expr = parseAdd();
+        if (is(TokenKind::Symbol,"==") || is(TokenKind::Symbol,"!=") || is(TokenKind::Symbol,"<") ||
+            is(TokenKind::Symbol,">") || is(TokenKind::Symbol,"<=") || is(TokenKind::Symbol,">=")) {
+            const auto op = current().value; ++index_;
+            expr = makeExpr(ExprKind::Binary, op, expr, parseAdd(), expr->line, expr->column);
+        }
+        return expr;
+    }
+    ExprPtr parseAdd() {
+        auto expr = parseMultiply();
+        while (is(TokenKind::Symbol,"+") || is(TokenKind::Symbol,"-")) {
+            const auto op = current().value; ++index_;
+            expr = makeExpr(ExprKind::Binary, op, expr, parseMultiply(), expr->line, expr->column);
+        }
+        return expr;
+    }
+    ExprPtr parseMultiply() {
+        auto expr = parsePower();
+        while (is(TokenKind::Symbol,"*") || is(TokenKind::Symbol,"/") || is(TokenKind::Symbol,"%")) {
+            const auto op = current().value; ++index_;
+            expr = makeExpr(ExprKind::Binary, op, expr, parsePower(), expr->line, expr->column);
+        }
+        return expr;
+    }
+    ExprPtr parsePower() {
+        auto expr = parseUnary();
+        if (is(TokenKind::Symbol,"^")) {
+            const auto op = current().value; ++index_;
+            expr = makeExpr(ExprKind::Binary, op, expr, parsePower(), expr->line, expr->column);
+        }
+        return expr;
+    }
+    ExprPtr parseUnary() {
+        if (takeWord("not")) {
+            const auto token = tokens_[index_ - 1];
+            return makeExpr(ExprKind::Unary, "not", parseUnary(), {}, token.line, token.column);
+        }
+        if (is(TokenKind::Symbol,"-")) {
+            const auto token = current(); ++index_;
+            return makeExpr(ExprKind::Unary, "-", parseUnary(), {}, token.line, token.column);
+        }
+        return parsePrimary();
+    }
+    ExprPtr parsePrimary() {
+        if (is(TokenKind::Number)) {
+            const auto token = current(); ++index_;
+            const bool decimal = token.value.find('.') != std::string::npos;
+            return makeExpr(decimal ? ExprKind::Decimal : ExprKind::Number, token.value, {}, {}, token.line, token.column);
+        }
+        if (is(TokenKind::Text)) {
+            const auto token = current(); ++index_;
+            return makeExpr(ExprKind::Text, token.value, {}, {}, token.line, token.column);
+        }
+        if (is(TokenKind::Name) || is(TokenKind::Word)) {
+            const auto token = current(); ++index_;
+            if (token.value == "enabled") return makeExpr(ExprKind::Flag, "1", {}, {}, token.line, token.column);
+            if (token.value == "disabled") return makeExpr(ExprKind::Flag, "0", {}, {}, token.line, token.column);
+            if (token.value == "empty") return makeExpr(ExprKind::Empty, "", {}, {}, token.line, token.column);
+            return makeExpr(ExprKind::Variable, token.value, {}, {}, token.line, token.column);
+        }
+        if (is(TokenKind::Symbol,"(")) {
+            ++index_;
+            auto expr = parseOr();
+            if (!is(TokenKind::Symbol,")")) fail("expected ')' after expression");
+            ++index_;
+            return expr;
+        }
         fail("expected a value or expression");
     }
-    void unary() { if(take("not")){unary();return;} if(is(Kind::Symbol,"-")){++i_;unary();return;} primary(); }
-    void power() { unary(); if(is(Kind::Symbol,"^")){++i_;power();} }
-    void mul() { power(); while(is(Kind::Symbol,"*")||is(Kind::Symbol,"/")||is(Kind::Symbol,"%")){++i_;power();} }
-    void add() { mul(); while(is(Kind::Symbol,"+")||is(Kind::Symbol,"-")){++i_;mul();} }
-    void compare() { add(); if(is(Kind::Symbol,"==")||is(Kind::Symbol,"!=")||is(Kind::Symbol,"<")||is(Kind::Symbol,">")||is(Kind::Symbol,"<=")||is(Kind::Symbol,">=")){++i_;add();} }
-    void conjunction() { compare(); while(take("and")) compare(); }
-    void expr() { conjunction(); while(take("or")) conjunction(); }
-    void group() { if(!is(Kind::Symbol,"(")) fail("expected '(' before expression"); ++i_; expr(); if(!is(Kind::Symbol,")")) fail("expected ')' after expression"); ++i_; }
-    void list() { if(!is(Kind::Symbol,"(")) fail("expected '(' before values"); ++i_; if(!is(Kind::Symbol,")")){for(;;){expr();if(!is(Kind::Symbol,","))break;++i_;}} if(!is(Kind::Symbol,")"))fail("expected ')' after values");++i_; }
-    void parameters() { if(!is(Kind::Symbol,"("))fail("expected '(' before function inputs");++i_;if(!is(Kind::Symbol,")")){for(;;){name();if(!is(Kind::Symbol,":"))fail("expected ':' after parameter name");++i_;type();if(!is(Kind::Symbol,","))break;++i_;}}if(!is(Kind::Symbol,")"))fail("expected ')' after function inputs");++i_; }
-    void comparison() { if(phrase({"greater","than","or","equal","to"})||phrase({"less","than","or","equal","to"})||phrase({"greater","than"})||phrase({"less","than"})||phrase({"not","equal","to"})||phrase({"equal","to"})||take("equals"))return; fail("expected a comparison phrase"); }
-    Node action() { auto a=name(); if(a=="print"){word("active");word("text");word("result");word("prints");group();end();return {"simple",{}};} if(a=="calculate"){word("active");word("math");word("result");word("stores");group();word("into");name();end();return {"simple",{}};} fail("action is not implemented by this frontend yet"); }
+};
+
+class LineParser {
+public:
+    explicit LineParser(const std::vector<Token>& tokens) : tokens_(tokens) {}
+    Statement parse() {
+        requireWord("when"); requireWord("local"); requireWord("entity");
+        if (phrase({"start","action"})) return parseAction();
+        if (phrase({"create","storage"})) {
+            Statement s = base(StmtKind::StorageCreate);
+            s.name = readName(); requireWord("kind"); s.declaredType = readType();
+            requireWord("value"); s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (phrase({"change","storage"})) {
+            Statement s = base(StmtKind::StorageSet);
+            s.name = readName(); requireWord("value"); s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (phrase({"read","storage"})) {
+            Statement s = base(StmtKind::StorageRead);
+            s.name = readName(); requireWord("result"); requireWord("stores"); requireWord("into");
+            s.action = readName(); ensureEnd(); return s;
+        }
+        if (phrase({"delete","storage"})) {
+            Statement s = base(StmtKind::StorageDelete); s.name = readName(); ensureEnd(); return s;
+        }
+        if (phrase({"check","value"})) {
+            Statement s = base(StmtKind::Condition);
+            auto left = makeExpr(ExprKind::Variable, readName(), {}, {}, currentLine_, currentColumn_);
+            const auto op = readComparison();
+            auto right = readExpression();
+            s.expression = makeExpr(ExprKind::Binary, op, left, right, left->line, left->column);
+            requireWord("then"); ensureEnd(); return s;
+        }
+        if (phrase({"repeat","action"})) {
+            Statement s;
+            s.action = readName();
+            if (takeWord("count")) {
+                s = base(StmtKind::RepeatCount);
+                s.action = lastName_;
+                if (!is(TokenKind::Number)) fail("expected a numeric repetition count");
+                const auto token = current(); ++index_;
+                s.expression = makeExpr(ExprKind::Number, token.value, {}, {}, token.line, token.column);
+                requireWord("times"); ensureEnd(); return s;
+            }
+            if (takeWord("during")) {
+                s = base(StmtKind::RepeatDuring); s.action = lastName_;
+                requireWord("value");
+                auto left = makeExpr(ExprKind::Variable, readName(), {}, {}, currentLine_, currentColumn_);
+                const auto op = readComparison();
+                auto right = readExpression();
+                s.expression = makeExpr(ExprKind::Binary, op, left, right, left->line, left->column);
+                ensureEnd(); return s;
+            }
+            fail("expected count ... times or during value ...");
+        }
+        if (phrase({"create","function"})) {
+            Statement s = base(StmtKind::Function);
+            s.name = readName(); requireWord("inputs"); s.parameters = readParameters();
+            requireWord("returns"); s.declaredType = readType(); ensureEnd(); return s;
+        }
+        if (phrase({"result","returns"})) {
+            Statement s = base(StmtKind::Return);
+            if (takeWord("empty")) s.expression = makeExpr(ExprKind::Empty, "");
+            else s.expression = readGroup();
+            ensureEnd(); return s;
+        }
+        if (phrase({"start","function"})) {
+            Statement s = base(StmtKind::FunctionCall);
+            s.name = readName(); requireWord("with"); requireWord("values"); s.arguments = readList();
+            requireWord("result"); requireWord("stores"); requireWord("into"); s.action = readName();
+            ensureEnd(); return s;
+        }
+        if (phrase({"import","module"})) {
+            Statement s = base(StmtKind::Import); s.module = readName(); ensureEnd(); return s;
+        }
+        fail("unsupported NexLang statement; expected a defined when local entity command");
+    }
+private:
+    const std::vector<Token>& tokens_;
+    std::size_t index_ = 0;
+    std::size_t currentLine_ = 1, currentColumn_ = 1;
+    std::string lastName_;
+    Statement base(StmtKind kind) const {
+        Statement s; s.kind = kind;
+        if (!tokens_.empty()) { s.line = tokens_[0].line; s.column = tokens_[0].column; }
+        return s;
+    }
+    const Token& current() const { return tokens_[index_ < tokens_.size() ? index_ : tokens_.size() - 1]; }
+    bool is(TokenKind kind, const std::string& value = "") const {
+        return index_ < tokens_.size() && current().kind == kind && (value.empty() || current().value == value);
+    }
+    bool takeWord(const std::string& value) {
+        if (is(TokenKind::Word,value)) { ++index_; return true; }
+        return false;
+    }
+    void requireWord(const std::string& value) { if (!takeWord(value)) fail("expected '" + value + "'"); }
+    bool phrase(std::initializer_list<const char*> words) {
+        std::size_t p = index_;
+        for (auto word : words) {
+            if (p >= tokens_.size() || tokens_[p].kind != TokenKind::Word || tokens_[p].value != word) return false;
+            ++p;
+        }
+        index_ = p; return true;
+    }
+    [[noreturn]] void fail(const std::string& message) const {
+        const Token& token = current();
+        throw Error(message + " (found '" + token.value + "')", token.line, token.column);
+    }
+    void ensureEnd() const { if (index_ != tokens_.size()) fail("unexpected tokens at end of statement"); }
+    std::string readName() {
+        if (!is(TokenKind::Name)) fail("expected a quoted name");
+        const auto value = current().value; lastName_ = value; ++index_; return value;
+    }
+    Type readType() { if (index_ >= tokens_.size()) fail("expected a NexLang kind"); const auto token = current(); ++index_; return parseType(token); }
+    ExprPtr readExpression() {
+        std::vector<Token> rest(tokens_.begin() + static_cast<std::ptrdiff_t>(index_), tokens_.end());
+        if (rest.empty()) fail("expected an expression");
+        ExpressionParser parser(rest);
+        auto expr = parser.parse();
+        if (!parser.done()) throw Error("unexpected token in expression: '" + rest[0].value + "'", rest[0].line, rest[0].column);
+        index_ = tokens_.size(); return expr;
+    }
+    ExprPtr readGroup() {
+        if (!is(TokenKind::Symbol,"(")) fail("expected '(' before expression");
+        ++index_;
+        const auto start = index_;
+        int depth = 0;
+        while (index_ < tokens_.size()) {
+            if (is(TokenKind::Symbol,"(")) ++depth;
+            else if (is(TokenKind::Symbol,")")) {
+                if (depth == 0) break;
+                --depth;
+            }
+            ++index_;
+        }
+        if (!is(TokenKind::Symbol,")")) fail("expected ')' after expression");
+        std::vector<Token> inner(tokens_.begin() + static_cast<std::ptrdiff_t>(start),
+                                 tokens_.begin() + static_cast<std::ptrdiff_t>(index_));
+        ++index_;
+        if (inner.empty()) fail("expression cannot be empty");
+        ExpressionParser parser(inner);
+        auto expr = parser.parse();
+        if (!parser.done()) throw Error("unexpected token in expression: '" + inner[0].value + "'", inner[0].line, inner[0].column);
+        return expr;
+    }
+    std::vector<ExprPtr> readList() {
+        if (!is(TokenKind::Symbol,"(")) fail("expected '(' before values");
+        ++index_;
+        std::vector<ExprPtr> values;
+        if (is(TokenKind::Symbol,")")) { ++index_; return values; }
+        for (;;) {
+            const auto start = index_;
+            int depth = 0;
+            while (index_ < tokens_.size()) {
+                if (is(TokenKind::Symbol,"(")) ++depth;
+                else if (is(TokenKind::Symbol,")")) { if (depth == 0) break; --depth; }
+                else if (is(TokenKind::Symbol,",") && depth == 0) break;
+                ++index_;
+            }
+            if (start == index_) fail("missing value in function call");
+            std::vector<Token> part(tokens_.begin() + static_cast<std::ptrdiff_t>(start),
+                                    tokens_.begin() + static_cast<std::ptrdiff_t>(index_));
+            ExpressionParser parser(part); auto expr = parser.parse();
+            if (!parser.done()) throw Error("invalid function argument", part[0].line, part[0].column);
+            values.push_back(expr);
+            if (is(TokenKind::Symbol,",")) { ++index_; continue; }
+            if (is(TokenKind::Symbol,")")) { ++index_; break; }
+            fail("expected ',' or ')' in function values");
+        }
+        return values;
+    }
+    std::vector<Parameter> readParameters() {
+        if (!is(TokenKind::Symbol,"(")) fail("expected '(' before function inputs");
+        ++index_;
+        std::vector<Parameter> parameters;
+        if (is(TokenKind::Symbol,")")) { ++index_; return parameters; }
+        for (;;) {
+            Parameter p; p.name = readName();
+            if (!is(TokenKind::Symbol,":")) fail("expected ':' after parameter name");
+            ++index_; p.type = readType(); parameters.push_back(p);
+            if (is(TokenKind::Symbol,",")) { ++index_; continue; }
+            if (is(TokenKind::Symbol,")")) { ++index_; break; }
+            fail("expected ',' or ')' after function input");
+        }
+        return parameters;
+    }
+    std::string readComparison() {
+        auto tryPhrase = [&](std::initializer_list<const char*> words, const std::string& op) -> bool {
+            std::size_t p = index_;
+            for (auto word : words) {
+                if (p >= tokens_.size() || tokens_[p].kind != TokenKind::Word || tokens_[p].value != word) return false;
+                ++p;
+            }
+            index_ = p; lastName_ = op; return true;
+        };
+        if (tryPhrase({"greater","than","or","equal","to"},">=")) return lastName_;
+        if (tryPhrase({"less","than","or","equal","to"},"<=")) return lastName_;
+        if (tryPhrase({"greater","than"},">")) return lastName_;
+        if (tryPhrase({"less","than"},"<")) return lastName_;
+        if (tryPhrase({"not","equal","to"},"!=")) return lastName_;
+        if (tryPhrase({"equal","to"},"==") || takeWord("equals")) { if (lastName_.empty()) lastName_ = "=="; return lastName_; }
+        fail("expected a comparison phrase");
+    }
+    Statement parseAction() {
+        Statement s = base(StmtKind::Print);
+        const auto action = readName();
+        if (action == "print") {
+            s.kind = StmtKind::Print;
+            requireWord("active"); requireWord("text"); requireWord("result"); requireWord("prints");
+            s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (action == "calculate") {
+            s.kind = StmtKind::Calculate;
+            requireWord("active"); requireWord("math"); requireWord("result"); requireWord("stores");
+            s.expression = readGroup(); requireWord("into"); s.name = readName(); ensureEnd(); return s;
+        }
+        throw Error("action '" + action + "' is not implemented by this compiler subset", s.line, s.column);
+    }
 };
 
 class Parser {
 public:
     explicit Parser(std::vector<Token> tokens) : tokens_(std::move(tokens)) {}
-    std::vector<Node> run() { std::vector<Node> out; while(true){skip();if(is_end())break;auto line=read_line();if(line.empty())continue;LineParser p(line);auto n=p.statement();if(!p.done())throw Error("could not parse full statement",line.back().line,line.back().column);if(n.kind=="condition")block(n,"condition",true);else if(n.kind=="repetition")block(n,"repetition",false);else if(n.kind=="function")block(n,"function",false);out.push_back(std::move(n));}return out; }
+    Program parse() {
+        Program p;
+        p.statements = parseStatements("", false, nullptr);
+        return p;
+    }
 private:
-    std::vector<Token> tokens_; std::size_t i_=0;
-    bool is_end()const{return tokens_[i_].kind==Kind::End;}
-    void skip(){while(tokens_[i_].kind==Kind::Newline)++i_;}
-    std::vector<Token> read_line(){std::vector<Token> v;while(tokens_[i_].kind!=Kind::Newline&&tokens_[i_].kind!=Kind::End)v.push_back(tokens_[i_++]);if(tokens_[i_].kind==Kind::Newline)++i_;return v;}
-    bool head(const std::vector<Token>& v,const std::string& a,const std::string& b="")const{return !v.empty()&&v[0].kind==Kind::Word&&v[0].value==a&&(b.empty()||(v.size()>1&&v[1].kind==Kind::Word&&v[1].value==b));}
-    void block(Node& parent,const std::string& terminator,bool allow_otherwise){bool otherwise=false;for(;;){skip();if(is_end())throw Error("missing end "+terminator,tokens_[i_].line,tokens_[i_].column);auto line=read_line();if(line.empty())continue;if(head(line,"end",terminator)){if(line.size()!=2)throw Error("extra tokens after block terminator",line[2].line,line[2].column);return;}if(head(line,"otherwise")){if(!allow_otherwise||otherwise||line.size()!=1)throw Error("unexpected otherwise",line[0].line,line[0].column);otherwise=true;continue;}if(head(line,"end"))throw Error("mismatched block terminator",line[0].line,line[0].column);LineParser p(line);auto n=p.statement();if(!p.done())throw Error("could not parse full statement",line.back().line,line.back().column);if(n.kind=="condition")block(n,"condition",true);else if(n.kind=="repetition")block(n,"repetition",false);else if(n.kind=="function")block(n,"function",false);parent.children.push_back(std::move(n));}}
+    std::vector<Token> tokens_;
+    std::size_t index_ = 0;
+    bool atEnd() const { return tokens_[index_].kind == TokenKind::End; }
+    void skipNewlines() { while (tokens_[index_].kind == TokenKind::Newline) ++index_; }
+    std::vector<Token> readLine() {
+        std::vector<Token> line;
+        while (tokens_[index_].kind != TokenKind::Newline && tokens_[index_].kind != TokenKind::End) line.push_back(tokens_[index_++]);
+        if (tokens_[index_].kind == TokenKind::Newline) ++index_;
+        return line;
+    }
+    bool head(const std::vector<Token>& line, const std::string& first, const std::string& second = "") const {
+        return !line.empty() && line[0].kind == TokenKind::Word && line[0].value == first &&
+            (second.empty() || (line.size() > 1 && line[1].kind == TokenKind::Word && line[1].value == second));
+    }
+    std::vector<Statement> parseStatements(const std::string& terminator, bool allowOtherwise,
+                                           std::vector<Statement>* otherwiseOut) {
+        std::vector<Statement> primary, alternative;
+        bool inAlternative = false;
+        for (;;) {
+            skipNewlines();
+            if (atEnd()) {
+                if (!terminator.empty()) throw Error("missing end " + terminator, tokens_[index_].line, tokens_[index_].column);
+                break;
+            }
+            auto line = readLine();
+            if (line.empty()) continue;
+            if (head(line,"end")) {
+                if (line.size() != 2 || line[1].value != terminator || terminator.empty())
+                    throw Error("unexpected or mismatched block terminator", line[0].line, line[0].column);
+                break;
+            }
+            if (head(line,"otherwise")) {
+                if (!allowOtherwise || inAlternative || line.size() != 1)
+                    throw Error("unexpected otherwise", line[0].line, line[0].column);
+                inAlternative = true; continue;
+            }
+            LineParser lineParser(line);
+            Statement statement = lineParser.parse();
+            if (statement.kind == StmtKind::Condition) {
+                statement.body = parseStatements("condition", true, &statement.otherwiseBody);
+            } else if (statement.kind == StmtKind::RepeatCount || statement.kind == StmtKind::RepeatDuring) {
+                statement.body = parseStatements("repetition", false, nullptr);
+            } else if (statement.kind == StmtKind::Function) {
+                statement.body = parseStatements("function", false, nullptr);
+            }
+            (inAlternative ? alternative : primary).push_back(std::move(statement));
+        }
+        if (otherwiseOut) *otherwiseOut = std::move(alternative);
+        return primary;
+    }
 };
+
+struct FunctionInfo {
+    Type returnType = Type::Empty;
+    std::vector<Parameter> parameters;
+    std::map<std::string, Type> variables;
+    std::set<std::string> declarations;
+};
+
+struct SemanticResult {
+    std::map<std::string, Type> globals;
+    std::set<std::string> globalDeclarations;
+    std::map<std::string, FunctionInfo> functions;
+};
+
+class TypeChecker {
+public:
+    SemanticResult check(const Program& program) {
+        for (const auto& statement : program.statements) {
+            if (statement.kind == StmtKind::Function) {
+                if (result_.functions.count(statement.name)) fail(statement, "function '" + statement.name + "' is already declared");
+                FunctionInfo info; info.returnType = statement.declaredType; info.parameters = statement.parameters;
+                std::set<std::string> seen;
+                for (const auto& parameter : statement.parameters) {
+                    if (!seen.insert(parameter.name).second) fail(statement, "duplicate parameter '" + parameter.name + "'");
+                }
+                result_.functions.emplace(statement.name, std::move(info));
+            }
+        }
+        for (const auto& statement : program.statements) {
+            if (statement.kind == StmtKind::Function) {
+                auto& info = result_.functions.at(statement.name);
+                for (const auto& parameter : statement.parameters) {
+                    info.variables[parameter.name] = parameter.type;
+                    info.declarations.insert(parameter.name);
+                }
+                analyzeBlock(statement.body, info.variables, info.declarations, info.returnType, true);
+                if (info.returnType != Type::Empty && !returnsOnEveryPath(statement.body))
+                    fail(statement, "function '" + statement.name + "' must return " + typeName(info.returnType) + " on every path");
+            } else {
+                analyzeStatement(statement, result_.globals, result_.globalDeclarations, Type::Empty, false);
+            }
+        }
+        return result_;
+    }
+private:
+    SemanticResult result_;
+    static bool numeric(Type type) { return type == Type::Number || type == Type::Decimal; }
+    static bool compatible(Type actual, Type expected) {
+        return actual == expected || (actual == Type::Number && expected == Type::Decimal);
+    }
+    [[noreturn]] static void fail(const Statement& s, const std::string& message) {
+        throw Error(message, s.line, s.column);
+    }
+    Type infer(const ExprPtr& expr, const std::map<std::string, Type>& variables, const Statement& owner) {
+        switch (expr->kind) {
+            case ExprKind::Number: return Type::Number;
+            case ExprKind::Decimal: return Type::Decimal;
+            case ExprKind::Text: return Type::Text;
+            case ExprKind::Flag: return Type::Flag;
+            case ExprKind::Empty: return Type::Empty;
+            case ExprKind::Variable: {
+                auto it = variables.find(expr->value);
+                if (it == variables.end() || it->second == Type::Invalid)
+                    fail(owner, "unknown or deleted storage '" + expr->value + "'");
+                return it->second;
+            }
+            case ExprKind::Unary: {
+                const Type inner = infer(expr->left, variables, owner);
+                if (expr->value == "not") {
+                    if (inner != Type::Flag) fail(owner, "'not' requires a flag value");
+                    return Type::Flag;
+                }
+                if (!numeric(inner)) fail(owner, "unary minus requires a number or decimal");
+                return inner;
+            }
+            case ExprKind::Binary: {
+                const Type left = infer(expr->left, variables, owner);
+                const Type right = infer(expr->right, variables, owner);
+                const auto& op = expr->value;
+                if (op == "and" || op == "or") {
+                    if (left != Type::Flag || right != Type::Flag) fail(owner, "logical operators require flag values");
+                    return Type::Flag;
+                }
+                if (op == "==" || op == "!=") {
+                    if (!(compatible(left,right) || compatible(right,left)) || left == Type::Empty || right == Type::Empty)
+                        fail(owner, "equality operands must have compatible types");
+                    return Type::Flag;
+                }
+                if (op == "<" || op == ">" || op == "<=" || op == ">=") {
+                    if (!numeric(left) || !numeric(right)) fail(owner, "ordering comparisons currently require numeric values");
+                    return Type::Flag;
+                }
+                if (op == "+" && left == Type::Text && right == Type::Text) return Type::Text;
+                if (!numeric(left) || !numeric(right)) fail(owner, "math operators require numeric values");
+                if (op == "/") return Type::Decimal;
+                return (left == Type::Decimal || right == Type::Decimal) ? Type::Decimal : Type::Number;
+            }
+        }
+        fail(owner, "invalid expression");
+    }
+    Type requireVariable(const std::string& name, const std::map<std::string, Type>& variables, const Statement& s) {
+        auto it = variables.find(name);
+        if (it == variables.end() || it->second == Type::Invalid) fail(s, "unknown or deleted storage '" + name + "'");
+        return it->second;
+    }
+    void assign(const std::string& name, Type type, std::map<std::string, Type>& variables,
+                std::set<std::string>& declarations, const Statement& s, bool createAllowed) {
+        auto it = variables.find(name);
+        if (it == variables.end() || it->second == Type::Invalid) {
+            if (!createAllowed) fail(s, "storage '" + name + "' must be created before it is changed");
+            variables[name] = type; declarations.insert(name); return;
+        }
+        if (!compatible(type, it->second)) fail(s, "cannot store " + typeName(type) + " in " + typeName(it->second) + " storage '" + name + "'");
+    }
+    void analyzeBlock(const std::vector<Statement>& body, std::map<std::string, Type>& variables,
+                      std::set<std::string>& declarations, Type returnType, bool inFunction) {
+        for (const auto& s : body) analyzeStatement(s, variables, declarations, returnType, inFunction);
+    }
+    void analyzeStatement(const Statement& s, std::map<std::string, Type>& variables,
+                          std::set<std::string>& declarations, Type returnType, bool inFunction) {
+        switch (s.kind) {
+            case StmtKind::Print:
+                infer(s.expression, variables, s); break;
+            case StmtKind::StorageCreate: {
+                if (variables.count(s.name) && variables.at(s.name) != Type::Invalid) fail(s, "storage '" + s.name + "' already exists");
+                const auto actual = infer(s.expression, variables, s);
+                if (!compatible(actual, s.declaredType)) fail(s, "initial value kind does not match storage kind");
+                variables[s.name] = s.declaredType; declarations.insert(s.name); break;
+            }
+            case StmtKind::StorageSet: {
+                const auto target = requireVariable(s.name, variables, s);
+                const auto actual = infer(s.expression, variables, s);
+                if (!compatible(actual, target)) fail(s, "assigned value kind does not match storage '" + s.name + "'");
+                break;
+            }
+            case StmtKind::StorageRead: {
+                const auto source = requireVariable(s.name, variables, s);
+                assign(s.action, source, variables, declarations, s, true); break;
+            }
+            case StmtKind::StorageDelete:
+                requireVariable(s.name, variables, s); variables[s.name] = Type::Invalid; break;
+            case StmtKind::Calculate: {
+                const auto actual = infer(s.expression, variables, s);
+                if (actual == Type::Empty || actual == Type::Flag) fail(s, "calculate requires a numeric or text result");
+                assign(s.name, actual, variables, declarations, s, true); break;
+            }
+            case StmtKind::Condition: {
+                if (infer(s.expression, variables, s) != Type::Flag) fail(s, "condition must evaluate to a flag");
+                analyzeBlock(s.body, variables, declarations, returnType, inFunction);
+                analyzeBlock(s.otherwiseBody, variables, declarations, returnType, inFunction);
+                break;
+            }
+            case StmtKind::RepeatCount:
+                if (infer(s.expression, variables, s) != Type::Number) fail(s, "repetition count must be a whole number");
+                analyzeBlock(s.body, variables, declarations, returnType, inFunction); break;
+            case StmtKind::RepeatDuring:
+                if (infer(s.expression, variables, s) != Type::Flag) fail(s, "during condition must evaluate to a flag");
+                analyzeBlock(s.body, variables, declarations, returnType, inFunction); break;
+            case StmtKind::Function: break;
+            case StmtKind::Return: {
+                if (!inFunction) fail(s, "result returns can only appear inside a function");
+                const auto actual = s.expression->kind == ExprKind::Empty ? Type::Empty : infer(s.expression, variables, s);
+                if (!compatible(actual, returnType)) fail(s, "function must return " + typeName(returnType) + ", not " + typeName(actual));
+                break;
+            }
+            case StmtKind::FunctionCall: {
+                auto it = result_.functions.find(s.name);
+                if (it == result_.functions.end()) fail(s, "unknown function '" + s.name + "'");
+                const auto& function = it->second;
+                if (s.arguments.size() != function.parameters.size()) fail(s, "function '" + s.name + "' expects " + std::to_string(function.parameters.size()) + " input(s)");
+                for (std::size_t i = 0; i < s.arguments.size(); ++i) {
+                    const auto actual = infer(s.arguments[i], variables, s);
+                    if (!compatible(actual, function.parameters[i].type))
+                        fail(s, "input " + std::to_string(i + 1) + " to '" + s.name + "' must be " + typeName(function.parameters[i].type));
+                }
+                if (function.returnType == Type::Empty) fail(s, "empty functions cannot store a result");
+                assign(s.action, function.returnType, variables, declarations, s, true);
+                break;
+            }
+            case StmtKind::Import:
+                if (s.module != "math") fail(s, "module '" + s.module + "' is not implemented by this compiler subset");
+                break;
+        }
+    }
+    bool returnsOnEveryPath(const std::vector<Statement>& body) const {
+        if (body.empty()) return false;
+        const auto& last = body.back();
+        if (last.kind == StmtKind::Return) return true;
+        if (last.kind == StmtKind::Condition)
+            return !last.otherwiseBody.empty() && returnsOnEveryPath(last.body) && returnsOnEveryPath(last.otherwiseBody);
+        return false;
+    }
+};
+
+std::string cString(const std::string& value) {
+    std::ostringstream out;
+    for (unsigned char ch : value) {
+        switch (ch) {
+            case '\\': out << "\\\\"; break;
+            case '"': out << "\\\""; break;
+            case '\n': out << "\\n"; break;
+            case '\r': out << "\\r"; break;
+            case '\t': out << "\\t"; break;
+            default:
+                if (ch < 32 || ch >= 127) {
+                    out << "\\" << std::oct << std::setw(3) << std::setfill('0') << static_cast<int>(ch) << std::dec;
+                } else out << static_cast<char>(ch);
+        }
+    }
+    return out.str();
+}
+std::string hexName(const std::string& value) {
+    std::ostringstream out;
+    out << std::hex << std::setfill('0');
+    for (unsigned char ch : value) out << std::setw(2) << static_cast<unsigned int>(ch);
+    return out.str().empty() ? "empty" : out.str();
+}
+std::string variableName(const std::string& name, const std::set<std::string>& parameters) {
+    return (parameters.count(name) ? "p_" : "v_") + hexName(name);
+}
+
+class CBackend {
+public:
+    CBackend(const Program& program, const SemanticResult& semantic) : program_(program), semantic_(semantic) {}
+    std::string generate() {
+        std::ostringstream out;
+        out << runtime();
+        for (const auto& entry : semantic_.functions) {
+            out << "static NexValue fn_" << hexName(entry.first) << "(" << parameterList(entry.second, true) << ");\n";
+        }
+        out << "\nint main(void) {\n";
+        for (const auto& name : semantic_.globalDeclarations) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
+        for (const auto& statement : program_.statements) if (statement.kind != StmtKind::Function) emitStatement(out, statement, 1, {});
+        out << "    return 0;\n}\n";
+        for (const auto& statement : program_.statements) {
+            if (statement.kind != StmtKind::Function) continue;
+            const auto& info = semantic_.functions.at(statement.name);
+            std::set<std::string> parameters;
+            for (const auto& parameter : info.parameters) parameters.insert(parameter.name);
+            out << "\nstatic NexValue fn_" << hexName(statement.name) << "(" << parameterList(info, false) << ") {\n";
+            for (const auto& name : info.declarations) {
+                if (!parameters.count(name)) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
+            }
+            for (const auto& child : statement.body) emitStatement(out, child, 1, parameters);
+            if (info.returnType == Type::Empty) out << "    return nv_empty();\n";
+            out << "}\n";
+        }
+        return out.str();
+    }
+private:
+    const Program& program_;
+    const SemanticResult& semantic_;
+    std::size_t loopId_ = 0;
+    static std::string runtime() {
+        return R"C(
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+typedef struct { int kind; long long integer; double decimal; int flag; const char *text; } NexValue;
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4 };
+
+static NexValue nv_empty(void) { NexValue v = {NV_EMPTY,0,0.0,0,NULL}; return v; }
+static NexValue nv_number(long long x) { NexValue v = {NV_NUMBER,x,(double)x,0,NULL}; return v; }
+static NexValue nv_decimal(double x) { NexValue v = {NV_DECIMAL,0,x,0,NULL}; return v; }
+static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL}; return v; }
+static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : ""}; return v; }
+static double nv_as_decimal(NexValue x) { return x.kind == NV_NUMBER ? (double)x.integer : x.decimal; }
+static int nv_truth(NexValue x) { return x.kind == NV_FLAG && x.flag != 0; }
+static NexValue nv_neg(NexValue x) { return x.kind == NV_NUMBER ? nv_number(-x.integer) : nv_decimal(-nv_as_decimal(x)); }
+static NexValue nv_not(NexValue x) { return nv_flag(!nv_truth(x)); }
+static NexValue nv_and(NexValue a, NexValue b) { return nv_flag(nv_truth(a) && nv_truth(b)); }
+static NexValue nv_or(NexValue a, NexValue b) { return nv_flag(nv_truth(a) || nv_truth(b)); }
+static NexValue nv_add(NexValue a, NexValue b) {
+    if (a.kind == NV_TEXT && b.kind == NV_TEXT) {
+        size_t al = strlen(a.text), bl = strlen(b.text);
+        char *joined = (char *)malloc(al + bl + 1);
+        if (!joined) { fputs("NexLang runtime: out of memory\n", stderr); exit(2); }
+        memcpy(joined, a.text, al); memcpy(joined + al, b.text, bl + 1);
+        return nv_text(joined);
+    }
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer + b.integer);
+    return nv_decimal(nv_as_decimal(a) + nv_as_decimal(b));
+}
+static NexValue nv_sub(NexValue a, NexValue b) {
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer - b.integer);
+    return nv_decimal(nv_as_decimal(a) - nv_as_decimal(b));
+}
+static NexValue nv_mul(NexValue a, NexValue b) {
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer * b.integer);
+    return nv_decimal(nv_as_decimal(a) * nv_as_decimal(b));
+}
+static NexValue nv_div(NexValue a, NexValue b) {
+    const double divisor = nv_as_decimal(b);
+    if (divisor == 0.0) { fputs("NexLang runtime: division by zero\n", stderr); exit(1); }
+    return nv_decimal(nv_as_decimal(a) / divisor);
+}
+static NexValue nv_mod(NexValue a, NexValue b) {
+    const double divisor = nv_as_decimal(b);
+    if (divisor == 0.0) { fputs("NexLang runtime: remainder by zero\n", stderr); exit(1); }
+    if (a.kind == NV_NUMBER && b.kind == NV_NUMBER) return nv_number(a.integer % b.integer);
+    return nv_decimal(fmod(nv_as_decimal(a), divisor));
+}
+static NexValue nv_pow(NexValue a, NexValue b) { return nv_decimal(pow(nv_as_decimal(a), nv_as_decimal(b))); }
+static int nv_equal(NexValue a, NexValue b) {
+    if (a.kind == NV_TEXT && b.kind == NV_TEXT) return strcmp(a.text,b.text) == 0;
+    if ((a.kind == NV_NUMBER || a.kind == NV_DECIMAL) && (b.kind == NV_NUMBER || b.kind == NV_DECIMAL))
+        return nv_as_decimal(a) == nv_as_decimal(b);
+    if (a.kind == NV_FLAG && b.kind == NV_FLAG) return a.flag == b.flag;
+    return a.kind == b.kind;
+}
+static NexValue nv_eq(NexValue a, NexValue b) { return nv_flag(nv_equal(a,b)); }
+static NexValue nv_ne(NexValue a, NexValue b) { return nv_flag(!nv_equal(a,b)); }
+static NexValue nv_lt(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) < nv_as_decimal(b)); }
+static NexValue nv_gt(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) > nv_as_decimal(b)); }
+static NexValue nv_le(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) <= nv_as_decimal(b)); }
+static NexValue nv_ge(NexValue a, NexValue b) { return nv_flag(nv_as_decimal(a) >= nv_as_decimal(b)); }
+static long long nv_count(NexValue x) { return x.kind == NV_NUMBER ? x.integer : (long long)nv_as_decimal(x); }
+static void nv_print(NexValue x) {
+    switch (x.kind) {
+        case NV_NUMBER: printf("%lld", x.integer); break;
+        case NV_DECIMAL: printf("%.15g", x.decimal); break;
+        case NV_FLAG: fputs(x.flag ? "enabled" : "disabled", stdout); break;
+        case NV_TEXT: fputs(x.text ? x.text : "", stdout); break;
+        default: fputs("empty", stdout); break;
+    }
+    putchar('\n');
+}
+)C";
+    }
+    static std::string parameterList(const FunctionInfo& info, bool prototype) {
+        if (info.parameters.empty()) return "void";
+        std::ostringstream out;
+        for (std::size_t i = 0; i < info.parameters.size(); ++i) {
+            if (i) out << ", ";
+            out << "NexValue p_" << hexName(info.parameters[i].name);
+            if (prototype) out << "";
+        }
+        return out.str();
+    }
+    std::string emitExpression(const ExprPtr& expr, const std::set<std::string>& parameters) const {
+        switch (expr->kind) {
+            case ExprKind::Number: return "nv_number(" + expr->value + "LL)";
+            case ExprKind::Decimal: return "nv_decimal(" + expr->value + ")";
+            case ExprKind::Text: return "nv_text(\"" + cString(expr->value) + "\")";
+            case ExprKind::Flag: return "nv_flag(" + expr->value + ")";
+            case ExprKind::Empty: return "nv_empty()";
+            case ExprKind::Variable: return variableName(expr->value, parameters);
+            case ExprKind::Unary:
+                return std::string(expr->value == "not" ? "nv_not(" : "nv_neg(") + emitExpression(expr->left, parameters) + ")";
+            case ExprKind::Binary: {
+                static const std::map<std::string,std::string> helpers = {
+                    {"+","nv_add" }, {"-","nv_sub"}, {"*","nv_mul"}, {"/","nv_div"}, {"%","nv_mod"}, {"^","nv_pow"},
+                    {"==","nv_eq"}, {"!=","nv_ne"}, {"<","nv_lt"}, {">","nv_gt"}, {"<=","nv_le"}, {">=","nv_ge"},
+                    {"and","nv_and"}, {"or","nv_or"}
+                };
+                auto it = helpers.find(expr->value);
+                if (it == helpers.end()) throw Error("internal code generator: unknown operator " + expr->value);
+                return it->second + "(" + emitExpression(expr->left, parameters) + ", " + emitExpression(expr->right, parameters) + ")";
+            }
+        }
+        throw Error("internal code generator: invalid expression");
+    }
+    void emitBlock(std::ostringstream& out, const std::vector<Statement>& statements, int depth,
+                   const std::set<std::string>& parameters) {
+        for (const auto& statement : statements) emitStatement(out, statement, depth, parameters);
+    }
+    void indent(std::ostringstream& out, int depth) const { for (int i = 0; i < depth; ++i) out << "    "; }
+    void emitStatement(std::ostringstream& out, const Statement& s, int depth,
+                       const std::set<std::string>& parameters) {
+        const auto var = [&](const std::string& name) { return variableName(name, parameters); };
+        switch (s.kind) {
+            case StmtKind::Print:
+                indent(out,depth); out << "nv_print(" << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::StorageCreate:
+            case StmtKind::StorageSet:
+            case StmtKind::Calculate:
+                indent(out,depth); out << var(s.name) << " = " << emitExpression(s.expression,parameters) << ";\n"; break;
+            case StmtKind::StorageRead:
+                indent(out,depth); out << var(s.action) << " = " << var(s.name) << ";\n"; break;
+            case StmtKind::StorageDelete:
+                indent(out,depth); out << var(s.name) << " = nv_empty();\n"; break;
+            case StmtKind::Condition:
+                indent(out,depth); out << "if (nv_truth(" << emitExpression(s.expression,parameters) << ")) {\n";
+                emitBlock(out,s.body,depth+1,parameters);
+                indent(out,depth); out << "}";
+                if (!s.otherwiseBody.empty()) {
+                    out << " else {\n"; emitBlock(out,s.otherwiseBody,depth+1,parameters); indent(out,depth); out << "}";
+                }
+                out << "\n"; break;
+            case StmtKind::RepeatCount: {
+                const auto id = loopId_++;
+                indent(out,depth); out << "for (long long _nex_loop_" << id << " = 0; _nex_loop_" << id
+                    << " < nv_count(" << emitExpression(s.expression,parameters) << "); ++_nex_loop_" << id << ") {\n";
+                emitBlock(out,s.body,depth+1,parameters); indent(out,depth); out << "}\n"; break;
+            }
+            case StmtKind::RepeatDuring:
+                indent(out,depth); out << "while (nv_truth(" << emitExpression(s.expression,parameters) << ")) {\n";
+                emitBlock(out,s.body,depth+1,parameters); indent(out,depth); out << "}\n"; break;
+            case StmtKind::Function:
+                break;
+            case StmtKind::Return:
+                indent(out,depth); out << "return " << emitExpression(s.expression,parameters) << ";\n"; break;
+            case StmtKind::FunctionCall: {
+                indent(out,depth); out << var(s.action) << " = fn_" << hexName(s.name) << "(";
+                for (std::size_t i = 0; i < s.arguments.size(); ++i) {
+                    if (i) out << ", ";
+                    out << emitExpression(s.arguments[i],parameters);
+                }
+                out << ");\n"; break;
+            }
+            case StmtKind::Import:
+                break;
+        }
+    }
+};
+
+std::string shellQuote(const std::string& value) {
+#ifdef _WIN32
+    std::string out = "\"";
+    for (char ch : value) { if (ch == '"') out += '\\'; out += ch; }
+    return out + "\"";
+#else
+    std::string out = "'";
+    for (char ch : value) { if (ch == '\'') out += "'\\''"; else out += ch; }
+    return out + "'";
+#endif
+}
+bool writeFile(const std::string& path, const std::string& data) {
+    std::ofstream out(path, std::ios::binary);
+    if (!out) return false;
+    out << data;
+    return static_cast<bool>(out);
+}
+std::string readFile(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw Error("cannot open source file '" + path + "'");
+    std::ostringstream data; data << in.rdbuf(); return data.str();
+}
+
 } // namespace nex
 
-int main(int argc,char** argv){
+int main(int argc, char** argv) {
     using namespace nex;
-    if(argc==2&&std::string(argv[1])=="--version"){std::cout<<"NexLang frontend 0.1 (syntax checker)\n";return 0;}
-    if(argc!=2){std::cerr<<"Usage: nexlang-check <source.nex>\n";return 2;}
-    std::ifstream in(argv[1],std::ios::binary);if(!in){std::cerr<<"nexlang-check: cannot open '"<<argv[1]<<"'\n";return 2;}
-    std::ostringstream data;data<<in.rdbuf();
-    const std::string source = data.str();
-    try{Lexer lexer(source);Parser parser(lexer.run());auto ast=parser.run();std::cout<<"Valid NexLang v0.1 syntax: "<<argv[1]<<" ("<<ast.size()<<" top-level statement(s))\n";return 0;}
-    catch(const Error& e){std::cerr<<argv[1]<<":"<<e.line<<":"<<e.column<<": NexLang syntax error: "<<e.what()<<"\n";return 1;}
-    catch(const std::exception& e){std::cerr<<"nexlang-check: internal error: "<<e.what()<<"\n";return 2;}
+    if (argc == 2 && std::string(argv[1]) == "--version") {
+        std::cout << "NexLang compiler 0.2 (C++ frontend, C native backend)\n"; return 0;
+    }
+    bool checkOnly = false, emitC = false;
+    std::string sourcePath, outputPath, cCompiler = "cc";
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--check") { checkOnly = true; continue; }
+        if (arg == "--emit-c") { emitC = true; continue; }
+        if (arg == "--cc" && i + 1 < argc) { cCompiler = argv[++i]; continue; }
+        if (arg == "-o" && i + 1 < argc) { outputPath = argv[++i]; continue; }
+        if (!arg.empty() && arg[0] == '-') {
+            std::cerr << "nexlangc: unknown option '" << arg << "'\n"; return 2;
+        }
+        if (!sourcePath.empty()) { std::cerr << "nexlangc: only one source file is accepted\n"; return 2; }
+        sourcePath = arg;
+    }
+    if (sourcePath.empty()) {
+        std::cerr << "Usage: nexlangc [--check | --emit-c] source.nex [-o output] [--cc compiler]\n"; return 2;
+    }
+    if (!checkOnly && !emitC && outputPath.empty()) {
+        std::cerr << "nexlangc: native compilation requires -o output\n"; return 2;
+    }
+    if (emitC && outputPath.empty()) {
+        std::cerr << "nexlangc: --emit-c requires -o output.c\n"; return 2;
+    }
+    try {
+        const std::string source = readFile(sourcePath);
+        Lexer lexer(source);
+        Parser parser(lexer.run());
+        const Program program = parser.parse();
+        TypeChecker checker;
+        const SemanticResult semantic = checker.check(program);
+        if (checkOnly) {
+            std::cout << "NexLang check passed: " << sourcePath << "\n";
+            return 0;
+        }
+        CBackend backend(program,semantic);
+        const std::string generatedC = backend.generate();
+        if (emitC) {
+            if (!writeFile(outputPath,generatedC)) throw Error("cannot write generated C file '" + outputPath + "'");
+            std::cout << "Generated C backend source: " << outputPath << "\n";
+            return 0;
+        }
+        const std::string temporaryC = outputPath + ".nexlang-tmp.c";
+        if (!writeFile(temporaryC,generatedC)) throw Error("cannot write temporary C file '" + temporaryC + "'");
+        const std::string command = shellQuote(cCompiler) + " -std=c11 -O2 " + shellQuote(temporaryC) +
+                                    " -lm -o " + shellQuote(outputPath);
+        const int status = std::system(command.c_str());
+        if (status != 0) {
+            std::cerr << "nexlangc: native backend failed; generated C was kept at " << temporaryC << "\n";
+            return status == -1 ? 2 : 1;
+        }
+        std::remove(temporaryC.c_str());
+        std::cout << "Native executable created: " << outputPath << "\n";
+        return 0;
+    } catch (const Error& error) {
+        std::cerr << sourcePath << ":" << error.line << ":" << error.column << ": NexLang error: " << error.what() << "\n";
+        return 1;
+    } catch (const std::exception& error) {
+        std::cerr << "nexlangc: internal error: " << error.what() << "\n";
+        return 2;
+    }
 }

@@ -1,0 +1,1 @@
+if local entity start action "print" active text result prints (##"not NexLang"##)

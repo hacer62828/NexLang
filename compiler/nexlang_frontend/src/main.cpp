@@ -134,7 +134,7 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, List, Record, File, Connection, Process, Task, Dynamic, Invalid };
+enum class Type { Text, Number, Decimal, Flag, Empty, List, Record, Memory, File, Connection, Process, Task, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -144,6 +144,7 @@ std::string typeName(Type type) {
         case Type::Empty: return "empty";
         case Type::List: return "list";
         case Type::Record: return "record";
+        case Type::Memory: return "memory";
         case Type::File: return "file";
         case Type::Connection: return "connection";
         case Type::Process: return "process";
@@ -162,6 +163,7 @@ Type parseType(const Token& token) {
     if (token.value == "empty" || token.value == "emptyval") return Type::Empty;
     if (token.value == "listval") return Type::List;
     if (token.value == "recordval") return Type::Record;
+    if (token.value == "memoryval") return Type::Memory;
     if (token.value == "fileval") return Type::File;
     if (token.value == "connectionval") return Type::Connection;
     if (token.value == "rawval") return Type::Dynamic;
@@ -187,7 +189,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FieldSet, FieldGet, FieldDrop, FieldCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FieldSet, FieldGet, FieldDrop, FieldCount, MemoryAllocate, MemoryRead, MemoryWrite, MemoryRelease, MemoryCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -397,6 +399,26 @@ public:
         }
         if (takeWord("countvals")) {
             Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("allocmem")) {
+            Statement s = base(StmtKind::MemoryAllocate); s.expression = readGroup(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("writemem")) {
+            Statement s = base(StmtKind::MemoryWrite); s.name = readName(); requireWord("at");
+            s.expression = readGroup(); requireWord("value"); s.arguments.push_back(readGroup()); ensureEnd(); return s;
+        }
+        if (takeWord("readmem")) {
+            Statement s = base(StmtKind::MemoryRead); s.name = readName(); requireWord("at");
+            s.expression = readGroup(); requireWord("result"); requireWord("stores"); requireWord("into");
+            s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("releasemem")) {
+            Statement s = base(StmtKind::MemoryRelease); s.name = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("countmem")) {
+            Statement s = base(StmtKind::MemoryCount); s.name = readName(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
         }
         if (takeWord("shiftfield")) {
@@ -1015,6 +1037,23 @@ private:
             case StmtKind::FieldCount:
                 if (requireVariable(s.name, variables, s) != Type::Record) fail(s, "countfields requires record storage");
                 assign(s.action, Type::Number, variables, declarations, s, true); break;
+            case StmtKind::MemoryAllocate:
+                if (!numeric(infer(s.expression, variables, s))) fail(s, "allocmem requires a numeric byte count");
+                assign(s.action, Type::Memory, variables, declarations, s, true); break;
+            case StmtKind::MemoryRead:
+                if (requireVariable(s.name, variables, s) != Type::Memory) fail(s, "readmem requires memory storage");
+                if (!numeric(infer(s.expression, variables, s))) fail(s, "readmem index must be numeric");
+                assign(s.action, Type::Number, variables, declarations, s, true); break;
+            case StmtKind::MemoryWrite:
+                if (requireVariable(s.name, variables, s) != Type::Memory) fail(s, "writemem requires memory storage");
+                if (!numeric(infer(s.expression, variables, s)) || !numeric(infer(s.arguments.at(0), variables, s))) fail(s, "writemem index and byte must be numeric");
+                break;
+            case StmtKind::MemoryRelease:
+                if (requireVariable(s.name, variables, s) != Type::Memory) fail(s, "releasemem requires memory storage");
+                variables[s.name] = Type::Invalid; break;
+            case StmtKind::MemoryCount:
+                if (requireVariable(s.name, variables, s) != Type::Memory) fail(s, "countmem requires memory storage");
+                assign(s.action, Type::Number, variables, declarations, s, true); break;
             case StmtKind::FileOpen:
             case StmtKind::FileCreate: {
                 if (infer(s.expression, variables, s) != Type::Text) fail(s, "file path must be text");
@@ -1378,10 +1417,12 @@ typedef int NexSocket;
 
 typedef struct NexList NexList;
 typedef struct NexRecord NexRecord;
+typedef struct NexMemory NexMemory;
 typedef struct NexTask NexTask;
-typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; NexRecord *record; FILE *file; NexSocket socket_handle; NexTask *task; } NexValue;
+typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; NexRecord *record; FILE *file; NexSocket socket_handle; NexTask *task; NexMemory *memory; } NexValue;
 struct NexList { size_t length; size_t capacity; NexValue *items; };
 struct NexRecord { size_t length; size_t capacity; char **keys; NexValue *values; };
+struct NexMemory { size_t length; unsigned char *data; };
 struct NexTask {
 #ifdef _WIN32
     HANDLE thread;
@@ -1394,7 +1435,7 @@ struct NexTask {
     int joined;
 };
 static _Thread_local NexTask *nv_current_task = NULL;
-enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8, NV_RECORD = 9 };
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8, NV_RECORD = 9, NV_MEMORY = 10 };
 typedef struct NexErrorFrame { jmp_buf environment; struct NexErrorFrame *previous; } NexErrorFrame;
 static NexErrorFrame *nv_active_error_frame = NULL;
 static char nv_last_error[1024] = "";
@@ -1411,6 +1452,7 @@ static void nv_arithmetic_error(const char *message) {
     exit(1);
 }
 static void *nv_allocate(size_t size);
+static void nv_release_allocation(void *memory);
 static NexValue nv_flag(int x);
 static NexValue nv_text(const char *x);
 static double nv_as_decimal(NexValue x);
@@ -1418,6 +1460,17 @@ static NexValue nv_task_start(NexValue (*body)(void));
 static NexValue nv_task_join(NexValue value);
 static void nv_task_cancel(NexValue value);
 static int nv_task_cancelled(void);
+static void nv_release_allocation(void *memory) {
+    NexAllocation **cursor = &nv_allocations;
+    while (*cursor) {
+        if ((*cursor)->memory == memory) {
+            NexAllocation *entry = *cursor;
+            *cursor = entry->next;
+            free(entry->memory); free(entry); return;
+        }
+        cursor = &(*cursor)->next;
+    }
+}
 static void nv_release_allocations(void) {
     NexAllocation *entry = nv_allocations;
     while (entry) {
@@ -1743,6 +1796,45 @@ static NexValue nv_read_text(void) {
     return nv_text(copy);
 }
 static double nv_as_decimal(NexValue x) { return x.kind == NV_NUMBER ? (double)x.integer : x.decimal; }
+static NexValue nv_memory_allocate(NexValue requested) {
+    if (requested.kind != NV_NUMBER && requested.kind != NV_DECIMAL) nv_arithmetic_error("allocmem byte count must be numeric");
+    const double amount = nv_as_decimal(requested);
+    if (!isfinite(amount) || amount < 1.0 || amount > (double)LLONG_MAX || floor(amount) != amount) nv_arithmetic_error("allocmem byte count must be a positive whole number in range");
+    NexMemory *memory = (NexMemory *)nv_allocate(sizeof(NexMemory));
+    memory->length = (size_t)amount;
+    memory->data = (unsigned char *)nv_allocate(memory->length);
+    memset(memory->data, 0, memory->length);
+    NexValue value = {NV_MEMORY,0,0.0,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL,memory};
+    return value;
+}
+static size_t nv_memory_offset(NexValue handle, NexValue index) {
+    if (handle.kind != NV_MEMORY || !handle.memory) nv_arithmetic_error("memory command received an invalid block");
+    if (index.kind != NV_NUMBER && index.kind != NV_DECIMAL) nv_arithmetic_error("memory index must be numeric");
+    const double offset = nv_as_decimal(index);
+    if (!isfinite(offset) || offset < 0 || floor(offset) != offset || offset >= (double)handle.memory->length) nv_arithmetic_error("memory index is outside the block");
+    return (size_t)offset;
+}
+static NexValue nv_memory_read(NexValue handle, NexValue index) {
+    const size_t offset = nv_memory_offset(handle, index);
+    return nv_number((long long)handle.memory->data[offset]);
+}
+static void nv_memory_write(NexValue handle, NexValue index, NexValue byte) {
+    const size_t offset = nv_memory_offset(handle, index);
+    if (byte.kind != NV_NUMBER && byte.kind != NV_DECIMAL) nv_arithmetic_error("writemem byte must be numeric");
+    const double value = nv_as_decimal(byte);
+    if (!isfinite(value) || value < 0 || value > 255 || floor(value) != value) nv_arithmetic_error("writemem value must be a whole byte from 0 to 255");
+    handle.memory->data[offset] = (unsigned char)value;
+}
+static long long nv_memory_count(NexValue handle) {
+    if (handle.kind != NV_MEMORY || !handle.memory) nv_arithmetic_error("countmem received an invalid block");
+    if (handle.memory->length > (size_t)LLONG_MAX) nv_arithmetic_error("memory block is too large to count");
+    return (long long)handle.memory->length;
+}
+static void nv_memory_release(NexValue handle) {
+    if (handle.kind != NV_MEMORY || !handle.memory) nv_arithmetic_error("releasemem received an invalid block");
+    nv_release_allocation(handle.memory->data);
+    nv_release_allocation(handle.memory);
+}
 static int nv_truth(NexValue x) { return x.kind == NV_FLAG && x.flag != 0; }
 #ifdef _WIN32
 static DWORD WINAPI nv_task_entry(LPVOID opaque) {
@@ -2070,6 +2162,16 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << "nv_record_drop(" << var(s.name) << ", \"" << cString(s.action) << "\");\n"; break;
             case StmtKind::FieldCount:
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_record_count(" << var(s.name) << "));\n"; break;
+            case StmtKind::MemoryAllocate:
+                indent(out,depth); out << var(s.action) << " = nv_memory_allocate(" << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::MemoryRead:
+                indent(out,depth); out << var(s.action) << " = nv_memory_read(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::MemoryWrite:
+                indent(out,depth); out << "nv_memory_write(" << var(s.name) << ", " << emitExpression(s.expression,parameters) << ", " << emitExpression(s.arguments[0],parameters) << ");\n"; break;
+            case StmtKind::MemoryRelease:
+                indent(out,depth); out << "nv_memory_release(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
+            case StmtKind::MemoryCount:
+                indent(out,depth); out << var(s.action) << " = nv_number(nv_memory_count(" << var(s.name) << "));\n"; break;
             case StmtKind::FileOpen:
                 indent(out,depth); out << var(s.action) << " = nv_file_open(" << emitExpression(s.expression,parameters) << ", \"r\");\n"; break;
             case StmtKind::FileCreate:

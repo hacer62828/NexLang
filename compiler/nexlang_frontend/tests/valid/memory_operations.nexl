@@ -1,0 +1,8 @@
+when local entity allocmem (4) result stores into "block"
+when local entity writemem "block" at (0) value (72)
+when local entity writemem "block" at (1) value (101)
+when local entity readmem "block" at (0) result stores into "first_byte"
+when local entity sayforth ("first_byte")
+when local entity countmem "block" result stores into "byte_count"
+when local entity sayforth ("byte_count")
+when local entity releasemem "block"

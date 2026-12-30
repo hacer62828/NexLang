@@ -1,0 +1,46 @@
+{
+  "name": "nexlang-language-support",
+  "displayName": "NexLang Language Support",
+  "description": "Syntax highlighting and language configuration for NexLang .nex source files.",
+  "version": "0.1.0",
+  "publisher": "hacer62828",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "nexlang",
+    "nex",
+    "language"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hacer62828/nexlang.git",
+    "directory": "editors/vscode-nexlang"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "nexlang",
+        "aliases": [
+          "NexLang",
+          "nexlang"
+        ],
+        "extensions": [
+          ".nex"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nexlang",
+        "scopeName": "source.nexlang",
+        "path": "./syntaxes/nexlang.tmLanguage.json"
+      }
+    ]
+  }
+}

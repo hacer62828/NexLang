@@ -1,6 +1,6 @@
 # NexLang Language Specification
 Version: 0.2-draft
-Status: NexLang language design with an initial strict C++ frontend syntax checker for a documented subset.
+Status: Language design with an initial strict C++ frontend syntax checker for a documented subset.
 
 ## 1. Design goals
 
@@ -57,7 +57,7 @@ The command prefix is `when local entity`, not a Rust-style conditional. The pre
 
 Rust keyword spellings are rejected as source-language words, including strict, reserved, and weak keyword spellings documented by the Rust Reference. This includes `fn`, `let`, `mut`, `pub`, `struct`, `enum`, `impl`, `trait`, `use`, `mod`, `crate`, `match`, `loop`, `return`, `unsafe`, and the overlapping words listed above. NexLang commands and values use their own spellings instead.
 
-A matching spelling inside a quoted name or a `##...##` text literal is data, not a command or keyword. For example, a string may contain the characters `fn` without becoming a Rust function declaration.
+A matching spelling inside a quoted name or a `##...##` text literal is data, not a command or keyword. For example, a text literal may contain the characters `fn` without becoming a function declaration.
 
 The standalone frontend introduced for v0.1 enforces this boundary while parsing its implemented subset. Unsupported NexLang features are reported as unsupported; they are not delegated to another language parser.
 
@@ -193,7 +193,7 @@ when local entity read collection "players" index (0) result stores into "player
 when local entity remove collection "players" index (1)
 ```
 
-Collections are ordered and zero-indexed. Indexing outside the collection bounds produces a runtime error. Collection element types are consistent unless an explicitly declared variant kind is added in a future version.
+Collections are ordered and zero-indexed. Indexing outside the collection bounds produces a runtime error. Collection element types are consistent unless an explicitly declared variant type is added in a future version.
 
 ## 12. File operations
 
@@ -313,13 +313,13 @@ The intended NexLang compiler pipeline is:
 
 1. Source reader and lexer for NexLang tokens.
 2. NexLang parser producing a NexLang-specific syntax tree.
-3. Name resolution and kind checking.
+3. Name resolution and type checking.
 4. Lowering into a NexLang-owned intermediate representation.
 5. Optimization passes over that representation.
 6. Native code generation through a documented backend interface.
 7. Linking and executable production.
 
-The parser must not accept Rust source grammar as NexLang syntax. The compiler implementation may temporarily use existing tools or components during being replaced, but any retained third-party code remains subject to its applicable license terms.
+The parser must not accept Rust source grammar as NexLang syntax. The NexLang frontend owns its lexer and parser; it does not call the Rust lexer or parser. The compiler implementation language is separate from the language users write. Any retained third-party implementation code remains subject to its applicable license terms.
 
 ## 22. Implementation status
 

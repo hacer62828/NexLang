@@ -1,6 +1,6 @@
 # NexLang Language Specification
-Version: 0.2-draft
-Status: Language design with an initial strict C++ frontend syntax checker for a documented subset.
+Version: 0.3-draft
+Status: NexLang language design with a compiler prototype for a documented subset.
 
 ## 1. Design goals
 
@@ -321,10 +321,61 @@ The intended NexLang compiler pipeline is:
 
 The parser must not accept Rust source grammar as NexLang syntax. The NexLang frontend owns its lexer and parser; it does not call the Rust lexer or parser. The compiler implementation language is separate from the language users write. Any retained third-party implementation code remains subject to its applicable license terms.
 
-## 22. Implementation status
+## 22. Compiler prototype architecture
 
-The repository now includes a separate C++17 NexLang frontend prototype at `compiler/nexlang_frontend/`. It has its own lexer and recursive-descent parser and rejects Rust keyword spellings in source tokens. The initial implemented subset covers print actions, storage creation/change/read/delete, arithmetic expressions, conditions, counted and duration-based repetitions, function declarations/calls, module imports, and block terminators. Positive and negative syntax fixtures are run through CTest.
+The current prototype is a separate C++17 compiler under `compiler/nexlang_frontend/`. It does not call the Rust lexer or parser.
 
-This frontend is a syntax checker and parser prototype, not yet a full compiler: it does not yet perform complete name resolution or type checking, build the production NexLang intermediate representation, emit native machine code, or link executables. File operations, networking, tasks, classes, low-level memory operations, and the remaining designed features still need parser and semantic implementation.
+The compilation pipeline is:
 
-The repository root still contains the original Rust compiler/toolchain tree. Adding the NexLang frontend does not transform that entire tree or remove its third-party licensing obligations. The frontend does not use the Rust lexer or Rust parser, and `.nex` source does not accept Rust grammar. The next milestones are AST/IR design, semantic checks, runtime design, and a native backend, with tests for every supported construct and every rejected Rust-style construct.
+1. **Lexing:** source text becomes NexLang-specific tokens. Rust keyword spellings are rejected as source words.
+2. **Parsing:** the recursive-descent parser builds a NexLang syntax tree with typed expression forms and nested statement blocks.
+3. **Semantic analysis:** names and functions are resolved; storage operations, function arguments, return values, arithmetic, comparisons, and conditions receive basic type checks.
+4. **Backend preparation:** the checked NexLang program is traversed to produce C-backend operations.
+5. **Runtime and native output:** the backend emits a small C11 tagged-value runtime plus program code. An installed C compiler such as GCC or Clang then optimizes, links, and produces the host-native executable.
+
+The C source is an implementation intermediate only. It is not accepted as NexLang source and does not change the syntax of `.nex` files.
+
+## 23. Prototype language subset
+
+Currently implemented: `text`, `number`, `decimal`, `flag`, and `empty` values; printing; storage creation, change, read, and delete; arithmetic and boolean expressions; numeric comparisons; conditions with `otherwise`; counted and condition-based repetitions; typed functions and function calls; and the placeholder `math` module import.
+
+The prototype performs basic static checks for unknown/deleted storage, duplicate storage, incompatible assignments, invalid operators, unknown functions, incorrect function argument counts and types, and missing return paths in non-empty functions.
+
+Not implemented by the prototype yet: arrays/collections, file I/O, networking, tasks/concurrency, classes/objects, native system access, explicit memory management, full module loading, a stable public ABI, optimization passes over a standalone NexLang IR, and a direct LLVM or machine-code backend. These remain design or future implementation work and must not be presented as working features.
+
+## 24. Build and use the prototype
+
+With CMake 3.16+, a C++17 compiler, and an installed C compiler:
+
+```sh
+cmake -S compiler/nexlang_frontend -B build/nexlang
+cmake --build build/nexlang --parallel
+ctest --test-dir build/nexlang --output-on-failure
+```
+
+Check a source file:
+
+```sh
+./build/nexlang/nexlangc --check hello.nex
+```
+
+Compile it into a native executable:
+
+```sh
+./build/nexlang/nexlangc hello.nex -o hello
+./hello
+```
+
+Emit the C backend intermediate for inspection:
+
+```sh
+./build/nexlang/nexlangc --emit-c hello.nex -o hello.c
+```
+
+The C compiler defaults to `cc`; choose another compatible compiler with `--cc clang`.
+
+## 25. Repository transition and implementation status
+
+NexLang now has a separate compiler path for its implemented subset, but the repository root still contains the inherited Rust compiler/toolchain tree. That tree has not been rewritten or removed by these commits. The existence of the independent NexLang frontend does not erase the licensing obligations attached to any retained third-party code.
+
+Every feature is considered implemented only after positive examples, negative examples, semantic checks, and native compilation/runtime tests are added.

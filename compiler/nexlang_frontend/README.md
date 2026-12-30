@@ -33,15 +33,15 @@ The compiler executable is:
 
 ## Compile and run a NexLang program
 
-Runnable examples are in the repository's examples directory: hello.nex, math.nex, and functions.nex.
+Runnable examples are in the repository's examples directory: hello.nexl, math.nexl, and functions.nexl.
 
-Example hello.nex:
+Example hello.nexl:
 
     when local entity start action "print" active text result prints (##"hello sunshine"##)
 
 Compile it:
 
-    ./build/nexlang/nexlangc hello.nex -o hello
+    ./build/nexlang/nexlangc hello.nexl -o hello
 
 Run the native executable:
 
@@ -49,15 +49,15 @@ Run the native executable:
 
 The compiler uses cc by default. Choose another installed compiler with:
 
-    ./build/nexlang/nexlangc hello.nex -o hello --cc clang
+    ./build/nexlang/nexlangc hello.nexl -o hello --cc clang
 
 Validate without producing an executable:
 
-    ./build/nexlang/nexlangc --check hello.nex
+    ./build/nexlang/nexlangc --check hello.nexl
 
 Inspect the generated C backend source:
 
-    ./build/nexlang/nexlangc --emit-c hello.nex -o hello.c
+    ./build/nexlang/nexlangc --emit-c hello.nexl -o hello.c
 
 ## Pipeline
 
@@ -68,7 +68,7 @@ Inspect the generated C backend source:
 5. The C backend emits C11 runtime calls and native program functions.
 6. The selected C compiler optimizes and links a native executable.
 
-The C backend is an implementation bridge, not the NexLang source language. Users write .nex files only.
+The C backend is an implementation bridge, not the NexLang source language. Users write .nexl files only.
 
 ## Current limitations
 

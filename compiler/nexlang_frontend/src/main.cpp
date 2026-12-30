@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <fstream>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -2108,6 +2109,56 @@ std::string readFile(const std::string& path) {
     std::ostringstream data; data << in.rdbuf(); return data.str();
 }
 
+Program readSourceProgram(const std::string& path) {
+    const std::string source = readFile(path);
+    Lexer lexer(source);
+    Parser parser(lexer.run());
+    return parser.parse();
+}
+
+Program loadProgramModules(const std::filesystem::path& sourcePath,
+                           std::set<std::string>& active,
+                           std::set<std::string>& loaded) {
+    std::error_code error;
+    const auto canonicalPath = std::filesystem::weakly_canonical(sourcePath, error);
+    const auto resolvedPath = error ? std::filesystem::absolute(sourcePath) : canonicalPath;
+    const std::string key = resolvedPath.string();
+    if (active.count(key)) throw Error("module import cycle detected at '" + key + "'");
+    if (loaded.count(key)) return {};
+    active.insert(key);
+
+    Program parsed = readSourceProgram(key);
+    Program expanded;
+    for (const auto& statement : parsed.statements) {
+        if (statement.kind != StmtKind::Import) {
+            expanded.statements.push_back(statement);
+            continue;
+        }
+        if (statement.module == "math") continue;
+        if (statement.module.empty() ||
+            !std::all_of(statement.module.begin(), statement.module.end(), [](unsigned char ch) {
+                return std::isalnum(ch) || ch == '_' || ch == '-';
+            })) {
+            throw Error("module names may contain only letters, numbers, '_' or '-'", statement.line, statement.column);
+        }
+        const auto modulePath = resolvedPath.parent_path() / "modules" / (statement.module + ".nexl");
+        if (!std::filesystem::exists(modulePath)) {
+            throw Error("cannot find module '" + statement.module + "' at '" + modulePath.string() + "'", statement.line, statement.column);
+        }
+        Program imported = loadProgramModules(modulePath, active, loaded);
+        for (const auto& importedStatement : imported.statements) {
+            if (importedStatement.kind != StmtKind::Function) {
+                throw Error("imported modules may contain function declarations only", importedStatement.line, importedStatement.column);
+            }
+            expanded.statements.push_back(importedStatement);
+        }
+    }
+
+    active.erase(key);
+    loaded.insert(key);
+    return expanded;
+
+
 } // namespace nex
 
 int main(int argc, char** argv) {
@@ -2152,10 +2203,8 @@ int main(int argc, char** argv) {
         std::cerr << "nexlangc: --emit-c requires -o output.c\n"; return 2;
     }
     try {
-        const std::string source = readFile(sourcePath);
-        Lexer lexer(source);
-        Parser parser(lexer.run());
-        const Program program = parser.parse();
+        std::set<std::string> activeModules, loadedModules;
+        const Program program = loadProgramModules(std::filesystem::path(sourcePath), activeModules, loadedModules);
         TypeChecker checker;
         const SemanticResult semantic = checker.check(program);
         IRLowerer lowerer;

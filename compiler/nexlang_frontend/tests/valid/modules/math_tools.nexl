@@ -1,0 +1,3 @@
+when local entity create function "triple" inputs ("value": wholeval) returns wholeval
+    when local entity sendback (value timesby 3)
+end function

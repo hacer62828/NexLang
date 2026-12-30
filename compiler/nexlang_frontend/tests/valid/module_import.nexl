@@ -1,0 +1,3 @@
+when local entity import module "math_tools"
+when local entity start function "triple" with values (42) result stores into "answer"
+when local entity sayforth ("answer")

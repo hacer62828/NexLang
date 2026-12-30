@@ -22,6 +22,10 @@ add_test(NAME valid_function_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/function.nex)
 add_test(NAME valid_overflow_runtime_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/overflow_runtime.nex)
+add_test(NAME valid_text_concat_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_concat.nex)
+add_test(NAME valid_empty_function_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/empty_function.nex)
 add_test(NAME example_hello_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/hello.nex)
 add_test(NAME example_math_check
@@ -66,3 +70,15 @@ add_test(NAME native_overflow_check
     "-DEXPECTED=whole-number addition overflow"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_failure.cmake)
 set_tests_properties(native_overflow_check PROPERTIES DEPENDS native_overflow_build)
+
+add_test(NAME native_text_concat_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_concat.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_text_concat_test)
+add_test(NAME native_text_concat_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_text_concat_test
+    "-DEXPECTED=Hello NexLang!"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_text_concat_output PROPERTIES DEPENDS native_text_concat_build)
+
+add_test(NAME native_empty_function_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/empty_function.nex -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_empty_function_test)

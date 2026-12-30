@@ -206,22 +206,33 @@ private:
         throw Error(message + " (found '" + current().value + "')", current().line, current().column);
     }
     ExprPtr parseOr() {
+        auto expr = parseXor();
+        while (takeWord("or") || takeWord("disjunctive_operator"))
+            expr = makeExpr(ExprKind::Binary, "or", expr, parseXor(), expr->line, expr->column);
+        return expr;
+    }
+    ExprPtr parseXor() {
         auto expr = parseAnd();
-        while (takeWord("or")) expr = makeExpr(ExprKind::Binary, "or", expr, parseAnd(), expr->line, expr->column);
+        while (takeWord("exclusive_disjunction_operator"))
+            expr = makeExpr(ExprKind::Binary, "xor", expr, parseAnd(), expr->line, expr->column);
         return expr;
     }
     ExprPtr parseAnd() {
         auto expr = parseCompare();
-        while (takeWord("and")) expr = makeExpr(ExprKind::Binary, "and", expr, parseCompare(), expr->line, expr->column);
+        while (takeWord("and") || takeWord("conjunctive_operator"))
+            expr = makeExpr(ExprKind::Binary, "and", expr, parseCompare(), expr->line, expr->column);
         return expr;
     }
     ExprPtr parseCompare() {
         auto expr = parseAdd();
+        std::string op;
         if (is(TokenKind::Symbol,"==") || is(TokenKind::Symbol,"!=") || is(TokenKind::Symbol,"<") ||
             is(TokenKind::Symbol,">") || is(TokenKind::Symbol,"<=") || is(TokenKind::Symbol,">=")) {
-            const auto op = current().value; ++index_;
-            expr = makeExpr(ExprKind::Binary, op, expr, parseAdd(), expr->line, expr->column);
-        }
+            op = current().value; ++index_;
+        } else if (takeWord("inequivalence_operator")) op = "!=";
+        else if (takeWord("upperinclusive_operator")) op = ">=";
+        else if (takeWord("lowerinclusive_operator")) op = "<=";
+        if (!op.empty()) expr = makeExpr(ExprKind::Binary, op, expr, parseAdd(), expr->line, expr->column);
         return expr;
     }
     ExprPtr parseAdd() {
@@ -249,7 +260,7 @@ private:
         return expr;
     }
     ExprPtr parseUnary() {
-        if (takeWord("not")) {
+        if (takeWord("not") || takeWord("negational_operator")) {
             const auto token = tokens_[index_ - 1];
             return makeExpr(ExprKind::Unary, "not", parseUnary(), {}, token.line, token.column);
         }
@@ -489,6 +500,9 @@ private:
         if (tryPhrase({"greater","than"},">")) return lastName_;
         if (tryPhrase({"less","than"},"<")) return lastName_;
         if (tryPhrase({"not","equal","to"},"!=")) return lastName_;
+        if (takeWord("inequivalence_operator")) return "!=";
+        if (tryPhrase({"greater","than","or","equal","to"},">=")) return lastName_;
+        if (tryPhrase({"less","than","or","equal","to"},"<=")) return lastName_;
         if (tryPhrase({"equal","to"},"==")) return lastName_;
         if (takeWord("equals")) return "==";
         fail("expected a comparison phrase");
@@ -694,7 +708,7 @@ private:
                 const Type left = infer(expr->left, variables, owner);
                 const Type right = infer(expr->right, variables, owner);
                 const auto& op = expr->value;
-                if (op == "and" || op == "or") {
+                        if (op == "and" || op == "or" || op == "xor") {
                     if (left != Type::Flag || right != Type::Flag) fail(owner, "logical operators require flag values");
                     return Type::Flag;
                 }
@@ -1050,6 +1064,7 @@ static NexValue nv_neg(NexValue x) {
 static NexValue nv_not(NexValue x) { return nv_flag(!nv_truth(x)); }
 static NexValue nv_and(NexValue a, NexValue b) { return nv_flag(nv_truth(a) && nv_truth(b)); }
 static NexValue nv_or(NexValue a, NexValue b) { return nv_flag(nv_truth(a) || nv_truth(b)); }
+static NexValue nv_xor(NexValue a, NexValue b) { return nv_flag(nv_truth(a) != nv_truth(b)); }
 static NexValue nv_add(NexValue a, NexValue b) {
     if (a.kind == NV_TEXT && b.kind == NV_TEXT) {
         size_t al = strlen(a.text), bl = strlen(b.text);
@@ -1135,7 +1150,7 @@ static void nv_print(NexValue x) {
                 static const std::map<std::string,std::string> helpers = {
                     {"+","nv_add" }, {"-","nv_sub"}, {"*","nv_mul"}, {"/","nv_div"}, {"%","nv_mod"}, {"^","nv_pow"},
                     {"==","nv_eq"}, {"!=","nv_ne"}, {"<","nv_lt"}, {">","nv_gt"}, {"<=","nv_le"}, {">=","nv_ge"},
-                    {"and","nv_and"}, {"or","nv_or"}
+                    {"and","nv_and"}, {"or","nv_or"}, {"xor","nv_xor"}
                 };
                 auto it = helpers.find(expr->value);
                 if (it == helpers.end()) throw Error("internal code generator: unknown operator " + expr->value);

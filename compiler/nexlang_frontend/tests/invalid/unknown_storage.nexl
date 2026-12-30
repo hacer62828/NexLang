@@ -1,0 +1,1 @@
+when local entity start action "print" active text result prints (missing_score)

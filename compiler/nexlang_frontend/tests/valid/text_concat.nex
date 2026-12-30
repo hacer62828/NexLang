@@ -1,3 +1,0 @@
-when local entity create storage "first" kind text value (##"Hello "##)
-when local entity start action "calculate" active math result stores (first + ##"NexLang!"##) into "combined"
-when local entity start action "print" active text result prints (combined)

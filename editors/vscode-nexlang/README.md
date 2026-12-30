@@ -1,6 +1,6 @@
 # NexLang language support for Visual Studio Code
 
-This folder contains a syntax-only VS Code extension for NexLang `.nex` files.
+This folder contains a syntax-only VS Code extension for NexLang `.nexl` files.
 
 ## Features
 
@@ -13,7 +13,7 @@ This folder contains a syntax-only VS Code extension for NexLang `.nex` files.
 
 1. Open `editors/vscode-nexlang` as a folder in Visual Studio Code.
 2. Press `F5` to launch an Extension Development Host.
-3. Open an existing `.nex` file in the new window.
+3. Open an existing `.nexl` file in the new window.
 
 This is an editor grammar, not a compiler. It does not execute programs or change GitHub.com's own file viewer.
 

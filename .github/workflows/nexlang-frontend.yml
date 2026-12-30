@@ -6,7 +6,7 @@ on:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
       - "editors/vscode-nexlang/**"
-      - "**/*.nex"
+      - "**/* .nexll"
       - "README.md"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"
@@ -15,7 +15,7 @@ on:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
       - "editors/vscode-nexlang/**"
-      - "**/*.nex"
+      - "**/* .nexll"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"
   workflow_dispatch:
@@ -43,14 +43,14 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          examples=(examples/*.nex)
+          examples=(examples/* .nexll)
           if [ "${#examples[@]}" -eq 0 ]; then
             echo "No runnable NexLang examples found."
             exit 0
           fi
           mkdir -p build/nexlang/programs
           for source in "${examples[@]}"; do
-            name="$(basename "$source" .nex)"
+            name="$(basename "$source"   .nexll)"
             executable="build/nexlang/programs/$name"
             echo "::group::Compile $source"
             ./build/nexlang/nexlangc "$source" -o "$executable"

@@ -1,1 +1,0 @@
-when local entity start action "print" active text result prints (##"Hello from NexLang!"##)

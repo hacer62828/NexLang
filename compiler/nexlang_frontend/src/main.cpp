@@ -158,6 +158,7 @@ struct Expr {
     std::string value;
     ExprPtr left, right;
     std::size_t line = 1, column = 1;
+    Type inferredType = Type::Invalid;
 };
 ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr right = {}, std::size_t line = 1, std::size_t column = 1) {
     auto result = std::make_shared<Expr>();
@@ -577,6 +578,37 @@ struct SemanticResult {
     std::map<std::string, FunctionInfo> functions;
 };
 
+struct IRExpression;
+using IRExpressionPtr = std::shared_ptr<IRExpression>;
+struct IRExpression {
+    ExprKind kind;
+    std::string value;
+    Type type = Type::Invalid;
+    IRExpressionPtr left, right;
+};
+struct IRStatement {
+    StmtKind kind;
+    std::string name, action, module;
+    Type declaredType = Type::Empty;
+    IRExpressionPtr expression;
+    std::vector<IRExpressionPtr> arguments;
+    std::vector<Statement> unusedSourceShape;
+    std::vector<IRStatement> body, otherwiseBody;
+};
+struct IRFunction {
+    std::string name;
+    Type returnType = Type::Empty;
+    std::vector<Parameter> parameters;
+    std::set<std::string> declarations;
+    std::vector<IRStatement> body;
+};
+struct IRProgram {
+    std::set<std::string> globalDeclarations;
+    std::vector<IRStatement> statements;
+    std::vector<IRFunction> functions;
+};
+
+
 class TypeChecker {
 public:
     SemanticResult check(const Program& program) {
@@ -617,6 +649,11 @@ private:
         throw Error(message, s.line, s.column);
     }
     Type infer(const ExprPtr& expr, const std::map<std::string, Type>& variables, const Statement& owner) {
+        const Type result = inferImpl(expr, variables, owner);
+        expr->inferredType = result;
+        return result;
+    }
+    Type inferImpl(const ExprPtr& expr, const std::map<std::string, Type>& variables, const Statement& owner) {
         switch (expr->kind) {
             case ExprKind::Number: return Type::Number;
             case ExprKind::Decimal: return Type::Decimal;
@@ -757,6 +794,62 @@ private:
     }
 };
 
+
+class IRLowerer {
+public:
+    IRProgram lower(const Program& source, const SemanticResult& semantic) {
+        IRProgram result;
+        result.globalDeclarations = semantic.globalDeclarations;
+        for (const auto& statement : source.statements) {
+            if (statement.kind == StmtKind::Function) {
+                const auto& info = semantic.functions.at(statement.name);
+                IRFunction function;
+                function.name = statement.name;
+                function.returnType = info.returnType;
+                function.parameters = info.parameters;
+                function.declarations = info.declarations;
+                function.body = lowerBlock(statement.body);
+                result.functions.push_back(std::move(function));
+            } else {
+                result.statements.push_back(lowerStatement(statement));
+            }
+        }
+        return result;
+    }
+private:
+    IRExpressionPtr lowerExpression(const ExprPtr& source) {
+        if (!source) return {};
+        if (source->inferredType == Type::Invalid)
+            throw Error("internal IR error: expression reached lowering without a checked type");
+        auto result = std::make_shared<IRExpression>();
+        result->kind = source->kind;
+        result->value = source->value;
+        result->type = source->inferredType;
+        result->left = lowerExpression(source->left);
+        result->right = lowerExpression(source->right);
+        return result;
+    }
+    IRStatement lowerStatement(const Statement& source) {
+        IRStatement result;
+        result.kind = source.kind;
+        result.name = source.name;
+        result.action = source.action;
+        result.module = source.module;
+        result.declaredType = source.declaredType;
+        result.expression = lowerExpression(source.expression);
+        for (const auto& argument : source.arguments) result.arguments.push_back(lowerExpression(argument));
+        result.body = lowerBlock(source.body);
+        result.otherwiseBody = lowerBlock(source.otherwiseBody);
+        return result;
+    }
+    std::vector<IRStatement> lowerBlock(const std::vector<Statement>& source) {
+        std::vector<IRStatement> result;
+        for (const auto& statement : source) result.push_back(lowerStatement(statement));
+        return result;
+    }
+};
+
+
 std::string cString(const std::string& value) {
     std::ostringstream out;
     for (unsigned char ch : value) {
@@ -786,35 +879,32 @@ std::string variableName(const std::string& name, const std::set<std::string>& p
 
 class CBackend {
 public:
-    CBackend(const Program& program, const SemanticResult& semantic) : program_(program), semantic_(semantic) {}
+    explicit CBackend(const IRProgram& program) : program_(program) {}
     std::string generate() {
         std::ostringstream out;
         out << runtime();
-        for (const auto& entry : semantic_.functions) {
-            out << "static NexValue fn_" << hexName(entry.first) << "(" << parameterList(entry.second, true) << ");\n";
+        for (const auto& function : program_.functions) {
+            out << "static NexValue fn_" << hexName(function.name) << "(" << parameterList(function) << ");\n";
         }
         out << "\nint main(void) {\n";
-        for (const auto& name : semantic_.globalDeclarations) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
-        for (const auto& statement : program_.statements) if (statement.kind != StmtKind::Function) emitStatement(out, statement, 1, {});
+        for (const auto& name : program_.globalDeclarations) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
+        for (const auto& statement : program_.statements) emitStatement(out, statement, 1, {});
         out << "    return 0;\n}\n";
-        for (const auto& statement : program_.statements) {
-            if (statement.kind != StmtKind::Function) continue;
-            const auto& info = semantic_.functions.at(statement.name);
+        for (const auto& function : program_.functions) {
             std::set<std::string> parameters;
-            for (const auto& parameter : info.parameters) parameters.insert(parameter.name);
-            out << "\nstatic NexValue fn_" << hexName(statement.name) << "(" << parameterList(info, false) << ") {\n";
-            for (const auto& name : info.declarations) {
+            for (const auto& parameter : function.parameters) parameters.insert(parameter.name);
+            out << "\nstatic NexValue fn_" << hexName(function.name) << "(" << parameterList(function) << ") {\n";
+            for (const auto& name : function.declarations) {
                 if (!parameters.count(name)) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
             }
-            for (const auto& child : statement.body) emitStatement(out, child, 1, parameters);
-            if (info.returnType == Type::Empty) out << "    return nv_empty();\n";
+            for (const auto& child : function.body) emitStatement(out, child, 1, parameters);
+            if (function.returnType == Type::Empty) out << "    return nv_empty();\n";
             out << "}\n";
         }
         return out.str();
     }
 private:
-    const Program& program_;
-    const SemanticResult& semantic_;
+    const IRProgram& program_;
     std::size_t loopId_ = 0;
     static std::string runtime() {
         return R"C(
@@ -894,17 +984,16 @@ static void nv_print(NexValue x) {
 }
 )C";
     }
-    static std::string parameterList(const FunctionInfo& info, bool prototype) {
-        if (info.parameters.empty()) return "void";
+    static std::string parameterList(const IRFunction& function) {
+        if (function.parameters.empty()) return "void";
         std::ostringstream out;
-        for (std::size_t i = 0; i < info.parameters.size(); ++i) {
+        for (std::size_t i = 0; i < function.parameters.size(); ++i) {
             if (i) out << ", ";
-            out << "NexValue p_" << hexName(info.parameters[i].name);
-            if (prototype) out << "";
+            out << "NexValue p_" << hexName(function.parameters[i].name);
         }
         return out.str();
     }
-    std::string emitExpression(const ExprPtr& expr, const std::set<std::string>& parameters) const {
+    std::string emitExpression(const IRExpressionPtr& expr, const std::set<std::string>& parameters) const {
         switch (expr->kind) {
             case ExprKind::Number: return "nv_number(" + expr->value + "LL)";
             case ExprKind::Decimal: return "nv_decimal(" + expr->value + ")";
@@ -927,12 +1016,12 @@ static void nv_print(NexValue x) {
         }
         throw Error("internal code generator: invalid expression");
     }
-    void emitBlock(std::ostringstream& out, const std::vector<Statement>& statements, int depth,
+    void emitBlock(std::ostringstream& out, const std::vector<IRStatement>& statements, int depth,
                    const std::set<std::string>& parameters) {
         for (const auto& statement : statements) emitStatement(out, statement, depth, parameters);
     }
     void indent(std::ostringstream& out, int depth) const { for (int i = 0; i < depth; ++i) out << "    "; }
-    void emitStatement(std::ostringstream& out, const Statement& s, int depth,
+    void emitStatement(std::ostringstream& out, const IRStatement& s, int depth,
                        const std::set<std::string>& parameters) {
         const auto var = [&](const std::string& name) { return variableName(name, parameters); };
         switch (s.kind) {
@@ -1041,11 +1130,13 @@ int main(int argc, char** argv) {
         const Program program = parser.parse();
         TypeChecker checker;
         const SemanticResult semantic = checker.check(program);
+        IRLowerer lowerer;
+        const IRProgram ir = lowerer.lower(program, semantic);
         if (checkOnly) {
             std::cout << "NexLang check passed: " << sourcePath << "\n";
             return 0;
         }
-        CBackend backend(program,semantic);
+        CBackend backend(ir);
         const std::string generatedC = backend.generate();
         if (emitC) {
             if (!writeFile(outputPath,generatedC)) throw Error("cannot write generated C file '" + outputPath + "'");

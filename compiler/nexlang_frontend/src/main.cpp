@@ -1284,7 +1284,7 @@ static NexValue nv_file_read(NexValue handle) {
             break;
         }
     }
-    buffer[length] = '\\0';
+    buffer[length] = '\0';
     return nv_text(buffer);
 }
 static void nv_file_close(NexValue handle) {

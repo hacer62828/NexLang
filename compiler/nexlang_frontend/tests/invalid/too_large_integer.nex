@@ -1,0 +1,1 @@
+when local entity create storage "too_large" kind number value (999999999999999999999999999999999999)

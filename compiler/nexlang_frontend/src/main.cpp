@@ -146,11 +146,11 @@ std::string typeName(Type type) {
 }
 Type parseType(const Token& token) {
     if (token.kind != TokenKind::Word) throw Error("expected a NexLang kind", token.line, token.column);
-    if (token.value == "text") return Type::Text;
-    if (token.value == "number") return Type::Number;
-    if (token.value == "decimal") return Type::Decimal;
-    if (token.value == "flag") return Type::Flag;
-    if (token.value == "empty") return Type::Empty;
+    if (token.value == "text" || token.value == "textval" || token.value == "letterval") return Type::Text;
+    if (token.value == "number" || token.value == "wholeval" || token.value == "byteval") return Type::Number;
+    if (token.value == "decimal" || token.value == "decimalval") return Type::Decimal;
+    if (token.value == "flag" || token.value == "truthval") return Type::Flag;
+    if (token.value == "empty" || token.value == "emptyval") return Type::Empty;
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
 
@@ -173,7 +173,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, Condition, RepeatCount, RepeatDuring, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -316,24 +316,37 @@ public:
     Statement parse() {
         requireWord("when"); requireWord("local"); requireWord("entity");
         if (phrase({"start","action"})) return parseAction();
-        if (phrase({"create","storage"})) {
+        if (takeWord("sayforth")) {
+            Statement s = base(StmtKind::Print); s.expression = readGroup(); ensureEnd(); return s;
+        }
+        if (takeWord("doarith")) {
+            Statement s = base(StmtKind::Calculate); s.expression = readGroup();
+            requireWord("into"); s.name = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("gatherin")) {
+            Statement s = base(StmtKind::Input); requireWord("result"); requireWord("stores");
+            requireWord("into"); s.name = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("stopcycle")) { Statement s = base(StmtKind::StopCycle); ensureEnd(); return s; }
+        if (takeWord("skipcycle")) { Statement s = base(StmtKind::SkipCycle); ensureEnd(); return s; }
+        if (phrase({"create","storage"}) || takeWord("forgeval")) {
             Statement s = base(StmtKind::StorageCreate);
             s.name = readName(); requireWord("kind"); s.declaredType = readType();
             requireWord("value"); s.expression = readGroup(); ensureEnd(); return s;
         }
-        if (phrase({"change","storage"})) {
+        if (phrase({"change","storage"}) || takeWord("shiftval")) {
             Statement s = base(StmtKind::StorageSet);
             s.name = readName(); requireWord("value"); s.expression = readGroup(); ensureEnd(); return s;
         }
-        if (phrase({"read","storage"})) {
+        if (phrase({"read","storage"}) || takeWord("peekval")) {
             Statement s = base(StmtKind::StorageRead);
             s.name = readName(); requireWord("result"); requireWord("stores"); requireWord("into");
             s.action = readName(); ensureEnd(); return s;
         }
-        if (phrase({"delete","storage"})) {
+        if (phrase({"delete","storage"}) || takeWord("wipeval")) {
             Statement s = base(StmtKind::StorageDelete); s.name = readName(); ensureEnd(); return s;
         }
-        if (phrase({"check","value"})) {
+        if (phrase({"check","value"}) || takeWord("judgeval") || takeWord("chooseway")) {
             Statement s = base(StmtKind::Condition);
             auto left = makeExpr(ExprKind::Variable, readName(), {}, {}, currentLine_, currentColumn_);
             const auto op = readComparison();
@@ -341,7 +354,7 @@ public:
             s.expression = makeExpr(ExprKind::Binary, op, left, right, left->line, left->column);
             requireWord("then"); ensureEnd(); return s;
         }
-        if (phrase({"repeat","action"})) {
+        if (phrase({"repeat","action"}) || takeWord("cycleway")) {
             Statement s;
             s.action = readName();
             if (takeWord("count")) {
@@ -363,18 +376,18 @@ public:
             }
             fail("expected count ... times or during value ...");
         }
-        if (phrase({"create","function"})) {
+        if (phrase({"create","function"}) || takeWord("craftproc")) {
             Statement s = base(StmtKind::Function);
             s.name = readName(); requireWord("inputs"); s.parameters = readParameters();
             requireWord("returns"); s.declaredType = readType(); ensureEnd(); return s;
         }
-        if (phrase({"result","returns"})) {
+        if (phrase({"result","returns"}) || takeWord("sendback")) {
             Statement s = base(StmtKind::Return);
             if (takeWord("empty")) s.expression = makeExpr(ExprKind::Empty, "");
             else s.expression = readGroup();
             ensureEnd(); return s;
         }
-        if (phrase({"start","function"})) {
+        if (phrase({"start","function"}) || takeWord("runproc")) {
             Statement s = base(StmtKind::FunctionCall);
             s.name = readName(); requireWord("with"); requireWord("values"); s.arguments = readList();
             if (takeWord("result")) {
@@ -572,7 +585,10 @@ private:
             auto line = readLine();
             if (line.empty()) continue;
             if (head(line,"end")) {
-                if (line.size() != 2 || line[1].value != terminator || terminator.empty())
+                const bool aliasEnd = line.size() == 2 &&
+                    ((terminator == "repetition" && line[1].value == "cycleway") ||
+                     (terminator == "function" && line[1].value == "craftproc"));
+                if (line.size() != 2 || (line[1].value != terminator && !aliasEnd) || terminator.empty())
                     throw Error("unexpected or mismatched block terminator", line[0].line, line[0].column);
                 break;
             }
@@ -672,6 +688,7 @@ public:
     }
 private:
     SemanticResult result_;
+    int loopDepth_ = 0;
     static bool numeric(Type type) { return type == Type::Number || type == Type::Decimal; }
     static bool compatible(Type actual, Type expected) {
         return actual == expected || (actual == Type::Number && expected == Type::Decimal);
@@ -764,6 +781,12 @@ private:
         switch (s.kind) {
             case StmtKind::Print:
                 infer(s.expression, variables, s); break;
+            case StmtKind::Input:
+                assign(s.name, Type::Text, variables, declarations, s, true); break;
+            case StmtKind::StopCycle:
+            case StmtKind::SkipCycle:
+                if (loopDepth_ == 0) fail(s, "loop-control commands can only be used inside a repetition");
+                break;
             case StmtKind::StorageCreate: {
                 if (variables.count(s.name) && variables.at(s.name) != Type::Invalid) fail(s, "storage '" + s.name + "' already exists");
                 const auto actual = infer(s.expression, variables, s);
@@ -814,7 +837,11 @@ private:
                 {
                     auto loopVariables = variables;
                     auto loopDeclarations = declarations;
+                    ++loopDepth_;
+                    ++loopDepth_;
                     analyzeBlock(s.body, loopVariables, loopDeclarations, returnType, inFunction);
+                    --loopDepth_;
+                    --loopDepth_;
                     for (const auto& entry : variables) {
                         auto it = loopVariables.find(entry.first);
                         if (it == loopVariables.end() || it->second == Type::Invalid) variables[entry.first] = Type::Invalid;
@@ -1064,6 +1091,16 @@ static NexValue nv_checked_decimal(double x) {
 }
 static NexValue nv_flag(int x) { NexValue v = {NV_FLAG,0,0.0,x ? 1 : 0,NULL}; return v; }
 static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : ""}; return v; }
+static NexValue nv_read_text(void) {
+    char buffer[4096];
+    if (!fgets(buffer, sizeof(buffer), stdin)) return nv_text("");
+    size_t length = strlen(buffer);
+    while (length > 0 && (buffer[length - 1] == '\\n' || buffer[length - 1] == '\\r')) buffer[--length] = '\\0';
+    char *copy = (char *)malloc(length + 1);
+    if (!copy) nv_arithmetic_error("out of memory while reading text");
+    memcpy(copy, buffer, length + 1);
+    return nv_text(copy);
+}
 static double nv_as_decimal(NexValue x) { return x.kind == NV_NUMBER ? (double)x.integer : x.decimal; }
 static int nv_truth(NexValue x) { return x.kind == NV_FLAG && x.flag != 0; }
 static NexValue nv_neg(NexValue x) {
@@ -1182,6 +1219,12 @@ static void nv_print(NexValue x) {
         switch (s.kind) {
             case StmtKind::Print:
                 indent(out,depth); out << "nv_print(" << emitExpression(s.expression,parameters) << ");\n"; break;
+            case StmtKind::Input:
+                indent(out,depth); out << var(s.name) << " = nv_read_text();\n"; break;
+            case StmtKind::StopCycle:
+                indent(out,depth); out << "break;\n"; break;
+            case StmtKind::SkipCycle:
+                indent(out,depth); out << "continue;\n"; break;
             case StmtKind::StorageCreate:
             case StmtKind::StorageSet:
             case StmtKind::Calculate:

@@ -1,8 +1,8 @@
 # NexLang
 
-NexLang is a command-oriented programming language with its own .nex source syntax. The project now includes a separate C++17 compiler prototype with a lexer, parser, type checker, and native compilation path.
+NexLang is a command-oriented programming language with its own .nexl source syntax. The project now includes a separate C++17 compiler prototype with a lexer, parser, type checker, and native compilation path.
 
-**NexLang source is not Rust source.** The NexLang frontend owns its grammar and parser. Rust keyword spellings are rejected as source-language words, and .nex files are never sent through the Rust parser.
+**NexLang source is not Rust source.** The NexLang frontend owns its grammar and parser. Rust keyword spellings are rejected as source-language words, and .nexl files are never sent through the Rust parser.
 
 ## Try the compiler
 
@@ -11,13 +11,13 @@ Requirements: CMake 3.16+, a C++17 compiler, and an installed C compiler such as
     cmake -S compiler/nexlang_frontend -B build/nexlang
     cmake --build build/nexlang --parallel
 
-Create hello.nex:
+Create hello.nexl:
 
     when local entity start action "print" active text result prints (##"hello sunshine"##)
 
 Compile it into a native executable:
 
-    ./build/nexlang/nexlangc hello.nex -o hello
+    ./build/nexlang/nexlangc hello.nexl -o hello
 
 Run it:
 
@@ -42,4 +42,4 @@ Arrays, file I/O, networking, tasks, classes, system access, and explicit memory
 
 ## Repository transition
 
-The NexLang compiler is a separate implementation path. The repository still contains the inherited Rust compiler/toolchain source tree; it has not been transformed or removed by this compiler work. The generated C is only a backend intermediate used to produce native executables. It does not make C or Rust the source language users write in .nex files. Retained third-party code remains subject to its applicable license terms.
+The NexLang compiler is a separate implementation path. The repository still contains the inherited Rust compiler/toolchain source tree; it has not been transformed or removed by this compiler work. The generated C is only a backend intermediate used to produce native executables. It does not make C or Rust the source language users write in .nexl files. Retained third-party code remains subject to its applicable license terms.

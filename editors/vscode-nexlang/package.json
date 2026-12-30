@@ -1,7 +1,7 @@
 {
   "name": "nexlang-language-support",
   "displayName": "NexLang Language Support",
-  "description": "Syntax highlighting and language configuration for NexLang .nex source files.",
+  "description": "Syntax highlighting and language configuration for NexLang .nexl source files.",
   "version": "0.1.0",
   "publisher": "hacer62828",
   "license": "MIT",
@@ -13,7 +13,7 @@
   ],
   "keywords": [
     "nexlang",
-    "nex",
+    "nexl",
     "language"
   ],
   "repository": {
@@ -30,7 +30,7 @@
           "nexlang"
         ],
         "extensions": [
-          ".nex"
+          ".nexl"
         ],
         "configuration": "./language-configuration.json"
       }

@@ -170,6 +170,7 @@ Type parseType(const Token& token) {
     if (token.value == "memoryval") return Type::Memory;
     if (token.value == "fileval") return Type::File;
     if (token.value == "connectionval") return Type::Connection;
+    if (token.value == "taskval") return Type::Task;
     if (token.value == "rawval") return Type::Dynamic;
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
@@ -1157,7 +1158,7 @@ private:
             case StmtKind::StorageCreate: {
                 if (variables.count(s.name) && variables.at(s.name) != Type::Invalid) fail(s, "storage '" + s.name + "' already exists");
                 const auto actual = infer(s.expression, variables, s);
-                if (!(s.declaredType == Type::Record && actual == Type::Empty) && !compatible(actual, s.declaredType)) fail(s, "initial value kind does not match storage kind");
+                if (!((s.declaredType == Type::Record || s.declaredType == Type::Task) && actual == Type::Empty) && !compatible(actual, s.declaredType)) fail(s, "initial value kind does not match storage kind");
                 variables[s.name] = s.declaredType; declarations.insert(s.name); break;
             }
             case StmtKind::StorageSet: {

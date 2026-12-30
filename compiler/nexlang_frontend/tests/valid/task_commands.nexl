@@ -1,6 +1,7 @@
 when local entity craftproc "worker" inputs () returns wholeval
     when local entity sendback (42)
 end craftproc
+when local entity forgeval "task" kind taskval value (empty)
 when local entity starttask "worker" result stores into "task"
 when local entity jointask "task" result stores into "answer"
 when local entity sayforth ("answer")

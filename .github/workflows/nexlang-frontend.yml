@@ -6,7 +6,6 @@ on:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
       - "editors/vscode-nexlang/**"
-      - "editors/vscode-nexlang/**"
       - "**/*.nex"
       - "README.md"
       - "NEXLANG_LANGUAGE_SPEC.md"
@@ -15,6 +14,7 @@ on:
     paths:
       - "compiler/nexlang_frontend/**"
       - "examples/**"
+      - "editors/vscode-nexlang/**"
       - "**/*.nex"
       - "NEXLANG_LANGUAGE_SPEC.md"
       - ".github/workflows/nexlang-frontend.yml"

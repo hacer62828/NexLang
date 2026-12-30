@@ -132,7 +132,7 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Connection, Process, Dynamic, Invalid };
+enum class Type { Text, Number, Decimal, Flag, Empty, List, File, Connection, Process, Task, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -144,6 +144,7 @@ std::string typeName(Type type) {
         case Type::File: return "file";
         case Type::Connection: return "connection";
         case Type::Process: return "process";
+        case Type::Task: return "task";
         case Type::Dynamic: return "raw";
         case Type::Invalid: return "invalid";
     }
@@ -163,7 +164,7 @@ Type parseType(const Token& token) {
     throw Error("kind '" + token.value + "' is not implemented by this compiler subset", token.line, token.column);
 }
 
-enum class ExprKind { Number, Decimal, Infinity, Text, Flag, Empty, FailureMessage, Variable, Unary, Binary };
+enum class ExprKind { Number, Decimal, Infinity, Text, Flag, Empty, FailureMessage, TaskCancelled, Variable, Unary, Binary };
 struct Expr;
 using ExprPtr = std::shared_ptr<Expr>;
 struct Expr {
@@ -182,7 +183,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -345,6 +346,7 @@ private:
             if (token.value == "disabled") return makeExpr(ExprKind::Flag, "0", {}, {}, token.line, token.column);
             if (token.value == "empty") return makeExpr(ExprKind::Empty, "", {}, {}, token.line, token.column);
             if (token.value == "failureval") return makeExpr(ExprKind::FailureMessage, "", {}, {}, token.line, token.column);
+            if (token.value == "taskcancelled") return makeExpr(ExprKind::TaskCancelled, "", {}, {}, token.line, token.column);
             return makeExpr(ExprKind::Variable, token.value, {}, {}, token.line, token.column);
         }
         if (is(TokenKind::Symbol,"(")) {
@@ -411,6 +413,16 @@ public:
             Statement s = base(StmtKind::InspectSystem); s.expression = readGroup(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
         }
+        if (takeWord("starttask")) {
+            Statement s = base(StmtKind::StartTask); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("waittask")) { Statement s = base(StmtKind::WaitTask); s.name = readName(); ensureEnd(); return s; }
+        if (takeWord("jointask")) {
+            Statement s = base(StmtKind::JoinTask); s.name = readName(); requireWord("result");
+            requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("canceltask")) { Statement s = base(StmtKind::CancelTask); s.name = readName(); ensureEnd(); return s; }
         if (takeWord("linkup")) {
             Statement s = base(StmtKind::LinkUp); requireWord("values"); s.arguments = readList();
             if (s.arguments.size() != 2) fail("linkup expects a host and a port");
@@ -865,6 +877,7 @@ private:
             case ExprKind::Flag: return Type::Flag;
             case ExprKind::Empty: return Type::Empty;
             case ExprKind::FailureMessage: return Type::Text;
+            case ExprKind::TaskCancelled: return Type::Flag;
             case ExprKind::Variable: {
                 auto it = variables.find(expr->value);
                 if (it == variables.end() || it->second == Type::Invalid)
@@ -1020,6 +1033,19 @@ private:
             case StmtKind::CheckLink:
                 if (requireVariable(s.name, variables, s) != Type::Connection) fail(s, "checklink requires a connection handle");
                 assign(s.action, Type::Flag, variables, declarations, s, true); break;
+            case StmtKind::StartTask: {
+                auto function = result_.functions.find(s.name);
+                if (function == result_.functions.end()) fail(s, "starttask references unknown function '" + s.name + "'");
+                if (!function->second.parameters.empty()) fail(s, "starttask currently requires a function with no inputs");
+                assign(s.action, Type::Task, variables, declarations, s, true); break;
+            }
+            case StmtKind::WaitTask:
+            case StmtKind::CancelTask:
+                if (requireVariable(s.name, variables, s) != Type::Task) fail(s, "task command requires a task handle");
+                break;
+            case StmtKind::JoinTask:
+                if (requireVariable(s.name, variables, s) != Type::Task) fail(s, "jointask requires a task handle");
+                assign(s.action, Type::Dynamic, variables, declarations, s, true); break;
             case StmtKind::Attempt: {
                 const auto before = variables;
                 auto attemptVariables = variables;
@@ -1099,9 +1125,7 @@ private:
                     auto loopVariables = variables;
                     auto loopDeclarations = declarations;
                     ++loopDepth_;
-                    ++loopDepth_;
                     analyzeBlock(s.body, loopVariables, loopDeclarations, returnType, inFunction);
-                    --loopDepth_;
                     --loopDepth_;
                     for (const auto& entry : variables) {
                         auto it = loopVariables.find(entry.first);
@@ -1115,7 +1139,9 @@ private:
                 {
                     auto loopVariables = variables;
                     auto loopDeclarations = declarations;
+                    ++loopDepth_;
                     analyzeBlock(s.body, loopVariables, loopDeclarations, returnType, inFunction);
+                    --loopDepth_;
                     for (const auto& entry : variables) {
                         auto it = loopVariables.find(entry.first);
                         if (it == loopVariables.end() || it->second == Type::Invalid) variables[entry.first] = Type::Invalid;
@@ -1257,6 +1283,11 @@ public:
         for (const auto& function : program_.functions) {
             out << "static NexValue fn_" << hexName(function.name) << "(" << parameterList(function) << ");\n";
         }
+        for (const auto& function : program_.functions) {
+            if (function.parameters.empty()) {
+                out << "static NexValue _nex_task_body_" << hexName(function.name) << "(void) { return fn_" << hexName(function.name) << "(); }\n";
+            }
+        }
         out << "\nint main(void) {\n    atexit(nv_release_allocations);\n";
         for (const auto& name : program_.globalDeclarations) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
         for (const auto& statement : program_.statements) emitStatement(out, statement, 1, {});
@@ -1288,6 +1319,7 @@ private:
 #include <limits.h>
 #include <setjmp.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -1306,14 +1338,28 @@ typedef SOCKET NexSocket;
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <threads.h>
 typedef int NexSocket;
 #define NV_INVALID_SOCKET (-1)
 #endif
 
 typedef struct NexList NexList;
-typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; FILE *file; NexSocket socket_handle; } NexValue;
+typedef struct NexTask NexTask;
+typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; FILE *file; NexSocket socket_handle; NexTask *task; } NexValue;
 struct NexList { size_t length; size_t capacity; NexValue *items; };
-enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7 };
+struct NexTask {
+#ifdef _WIN32
+    HANDLE thread;
+#else
+    thrd_t thread;
+#endif
+    NexValue (*body)(void);
+    NexValue result;
+    atomic_int cancel_requested;
+    int joined;
+};
+static _Thread_local NexTask *nv_current_task = NULL;
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8 };
 typedef struct NexErrorFrame { jmp_buf environment; struct NexErrorFrame *previous; } NexErrorFrame;
 static NexErrorFrame *nv_active_error_frame = NULL;
 static char nv_last_error[1024] = "";
@@ -1333,6 +1379,10 @@ static void *nv_allocate(size_t size);
 static NexValue nv_flag(int x);
 static NexValue nv_text(const char *x);
 static double nv_as_decimal(NexValue x);
+static NexValue nv_task_start(NexValue (*body)(void));
+static NexValue nv_task_join(NexValue value);
+static void nv_task_cancel(NexValue value);
+static int nv_task_cancelled(void);
 static void nv_release_allocations(void) {
     NexAllocation *entry = nv_allocations;
     while (entry) {
@@ -1614,6 +1664,56 @@ static NexValue nv_read_text(void) {
 }
 static double nv_as_decimal(NexValue x) { return x.kind == NV_NUMBER ? (double)x.integer : x.decimal; }
 static int nv_truth(NexValue x) { return x.kind == NV_FLAG && x.flag != 0; }
+#ifdef _WIN32
+static DWORD WINAPI nv_task_entry(LPVOID opaque) {
+#else
+static int nv_task_entry(void *opaque) {
+#endif
+    NexTask *task = (NexTask *)opaque;
+    nv_current_task = task;
+    task->result = task->body();
+    nv_current_task = NULL;
+#ifdef _WIN32
+    return 0;
+#else
+    return 0;
+#endif
+}
+static NexValue nv_task_start(NexValue (*body)(void)) {
+    NexTask *task = (NexTask *)nv_allocate(sizeof(NexTask));
+    task->body = body; task->result = nv_empty(); task->joined = 0;
+    atomic_init(&task->cancel_requested, 0);
+#ifdef _WIN32
+    task->thread = CreateThread(NULL, 0, nv_task_entry, task, 0, NULL);
+    if (!task->thread) nv_arithmetic_error("could not start task");
+#else
+    if (thrd_create(&task->thread, nv_task_entry, task) != thrd_success) nv_arithmetic_error("could not start task");
+#endif
+    NexValue value = {NV_TASK,0,0.0,0,NULL,NULL,NULL,NV_INVALID_SOCKET,task};
+    return value;
+}
+static NexValue nv_task_join(NexValue value) {
+    if (value.kind != NV_TASK || !value.task) nv_arithmetic_error("task join received an invalid handle");
+    NexTask *task = value.task;
+    if (!task->joined) {
+#ifdef _WIN32
+        if (WaitForSingleObject(task->thread, INFINITE) != WAIT_OBJECT_0) nv_arithmetic_error("task wait failed");
+        CloseHandle(task->thread);
+#else
+        int thread_result = 0;
+        if (thrd_join(task->thread, &thread_result) != thrd_success) nv_arithmetic_error("task wait failed");
+#endif
+        task->joined = 1;
+    }
+    return task->result;
+}
+static void nv_task_cancel(NexValue value) {
+    if (value.kind != NV_TASK || !value.task) nv_arithmetic_error("canceltask received an invalid handle");
+    atomic_store(&value.task->cancel_requested, 1);
+}
+static int nv_task_cancelled(void) {
+    return nv_current_task ? atomic_load(&nv_current_task->cancel_requested) != 0 : 0;
+}
 static NexValue nv_neg(NexValue x) {
     if (x.kind == NV_NUMBER) {
         if (x.integer == LLONG_MIN) nv_arithmetic_error("whole-number negation overflow");
@@ -1818,6 +1918,7 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case ExprKind::Flag: return "nv_flag(" + expr->value + ")";
             case ExprKind::Empty: return "nv_empty()";
             case ExprKind::FailureMessage: return "nv_text(nv_last_error)";
+            case ExprKind::TaskCancelled: return "nv_task_cancelled()";
             case ExprKind::Variable: return variableName(expr->value, parameters);
             case ExprKind::Unary: {
                 std::string helper = "nv_neg";
@@ -1904,6 +2005,14 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << "nv_linkdown(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
             case StmtKind::CheckLink:
                 indent(out,depth); out << var(s.action) << " = nv_checklink(" << var(s.name) << ");\n"; break;
+            case StmtKind::StartTask:
+                indent(out,depth); out << var(s.action) << " = nv_task_start(&_nex_task_body_" << hexName(s.name) << ");\n"; break;
+            case StmtKind::WaitTask:
+                indent(out,depth); out << "(void)nv_task_join(" << var(s.name) << ");\n"; break;
+            case StmtKind::JoinTask:
+                indent(out,depth); out << var(s.action) << " = nv_task_join(" << var(s.name) << ");\n"; break;
+            case StmtKind::CancelTask:
+                indent(out,depth); out << "nv_task_cancel(" << var(s.name) << ");\n"; break;
             case StmtKind::Attempt: {
                 const auto id = errorScopeId_++;
                 const auto frame = "_nex_error_frame_" + std::to_string(id);

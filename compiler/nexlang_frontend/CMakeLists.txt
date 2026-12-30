@@ -73,6 +73,18 @@ set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS nativ
 
 
 
+
+add_test(NAME valid_task_commands_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/task_commands.nexl)
+add_test(NAME native_task_commands_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/task_commands.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_task_commands_test)
+add_test(NAME native_task_commands_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_task_commands_test
+    -DEXPECTED=42
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_task_commands_output PROPERTIES DEPENDS native_task_commands_build)
+
 add_test(NAME valid_system_commands_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/system_commands.nexl)
 add_test(NAME native_system_commands_build

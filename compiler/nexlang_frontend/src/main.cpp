@@ -395,12 +395,14 @@ private:
     }
     Type readType() { if (index_ >= tokens_.size()) fail("expected a NexLang kind"); const auto token = current(); ++index_; return parseType(token); }
     ExprPtr readExpression() {
-        std::vector<Token> rest(tokens_.begin() + static_cast<std::ptrdiff_t>(index_), tokens_.end());
+        auto end = tokens_.end();
+        if (end != tokens_.begin() && (end - 1)->kind == TokenKind::Word && (end - 1)->value == "then") --end;
+        std::vector<Token> rest(tokens_.begin() + static_cast<std::ptrdiff_t>(index_), end);
         if (rest.empty()) fail("expected an expression");
         ExpressionParser parser(rest);
         auto expr = parser.parse();
-        if (!parser.done()) throw Error("unexpected token in expression: '" + rest[0].value + "'", rest[0].line, rest[0].column);
-        index_ = tokens_.size(); return expr;
+        if (!parser.done()) throw Error("unexpected token in expression", rest.back().line, rest.back().column);
+        index_ = static_cast<std::size_t>(end - tokens_.begin()); return expr;
     }
     ExprPtr readGroup() {
         if (!is(TokenKind::Symbol,"(")) fail("expected '(' before expression");
@@ -480,7 +482,8 @@ private:
         if (tryPhrase({"greater","than"},">")) return lastName_;
         if (tryPhrase({"less","than"},"<")) return lastName_;
         if (tryPhrase({"not","equal","to"},"!=")) return lastName_;
-        if (tryPhrase({"equal","to"},"==") || takeWord("equals")) { if (lastName_.empty()) lastName_ = "=="; return lastName_; }
+        if (tryPhrase({"equal","to"},"==")) return lastName_;
+        if (takeWord("equals")) return "==";
         fail("expected a comparison phrase");
     }
     Statement parseAction() {

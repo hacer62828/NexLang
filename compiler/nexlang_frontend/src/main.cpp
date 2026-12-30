@@ -263,10 +263,10 @@ private:
     }
     ExprPtr parsePower() {
         auto expr = parseUnary();
-        if (is(TokenKind::Symbol,"^") || takeWord("powerby")) {
-            const auto token = current(); 
+        if (is(TokenKind::Symbol,"^") || is(TokenKind::Word,"powerby")) {
+            const auto token = current();
+            ++index_;
             std::string op = "^";
-            if (is(TokenKind::Symbol,"^")) ++index_;
             expr = makeExpr(ExprKind::Binary, op, expr, parsePower(), token.line, token.column);
         }
         return expr;
@@ -525,9 +525,12 @@ private:
         if (tryPhrase({"greater","than"},">")) return lastName_;
         if (tryPhrase({"less","than"},"<")) return lastName_;
         if (tryPhrase({"not","equal","to"},"!=")) return lastName_;
-        if (takeWord("inequivalence_operator")) return "!=";
-        if (takeWord("upperinclusive_operator")) return ">=";
-        if (takeWord("lowerinclusive_operator")) return "<=";
+        if (takeWord("inequivalence_operator") || takeWord("differval")) return "!=";
+        if (takeWord("upperinclusive_operator") || takeWord("atleastval")) return ">=";
+        if (takeWord("lowerinclusive_operator") || takeWord("atmostval")) return "<=";
+        if (takeWord("aboveval")) return ">";
+        if (takeWord("belowval")) return "<";
+        if (takeWord("matchval")) return "==";
         if (tryPhrase({"equal","to"},"==")) return lastName_;
         if (takeWord("equals")) return "==";
         fail("expected a comparison phrase");

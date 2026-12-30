@@ -51,6 +51,34 @@ add_test(NAME example_functions_check
 add_test(NAME compiler_help
   COMMAND nexlangc --help)
 
+
+add_test(NAME valid_vocabulary_expansion_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/vocabulary_expansion.nexl)
+add_test(NAME native_vocabulary_expansion_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/vocabulary_expansion.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_vocabulary_expansion_test)
+add_test(NAME native_vocabulary_expansion_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_vocabulary_expansion_test
+    "-DEXPECTED=20
+condition works
+40
+40
+loop"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS native_vocabulary_expansion_build)
+
+add_test(NAME valid_text_input_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_input.nexl)
+add_test(NAME native_text_input_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/text_input.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_text_input_test)
+add_test(NAME native_text_input_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_text_input_test
+    -DINPUT_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/input.txt
+    -DEXPECTED=typed-input
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_input.cmake)
+set_tests_properties(native_text_input_output PROPERTIES DEPENDS native_text_input_build)
+
 foreach(case_name IN ITEMS rust_fn rust_let rust_if rust_type rust_true type_mismatch unknown_storage wrong_function_call conditional_scope too_large_integer)
   add_test(NAME invalid_${case_name}
     COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/invalid/${case_name}.nexl)

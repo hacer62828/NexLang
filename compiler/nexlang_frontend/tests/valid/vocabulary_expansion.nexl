@@ -1,0 +1,30 @@
+when local entity forgeval "score" kind wholeval value (10)
+when local entity shiftval "score" value (12)
+when local entity doarith ("score" plusby 4 timesby 2) into "calc"
+when local entity sayforth ("calc")
+when local entity judgeval "calc" atleastval 20 then
+    when local entity sayforth (##"condition works"##)
+otherwise
+    when local entity sayforth (##"condition failed"##)
+end condition
+
+when local entity craftproc "double" inputs ("x": wholeval) returns wholeval
+    when local entity sendback (x timesby 2)
+end craftproc
+when local entity runproc "double" with values (20) result stores into "answer"
+when local entity sayforth ("answer")
+when local entity peekval "answer" result stores into "copy"
+when local entity sayforth ("copy")
+
+when local entity cycleway "break_test" count 3 times
+    when local entity sayforth (##"loop"##)
+    when local entity stopcycle
+end cycleway
+
+when local entity cycleway "skip_test" count 2 times
+    when local entity skipcycle
+    when local entity sayforth (##"must not print"##)
+end cycleway
+
+when local entity forgeval "unused" kind wholeval value (1)
+when local entity wipeval "unused"

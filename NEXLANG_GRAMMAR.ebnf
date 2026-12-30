@@ -1,0 +1,242 @@
+# NexLang Formal Grammar
+
+**Version:** 0.1-draft  
+**Status:** Canonical grammar proposal for the currently implemented NexLang core  
+**Source extension:** `.nexl`
+
+This file defines the syntax accepted by NexLang. It is intended to become the parser's source of truth. A production is not considered implemented merely because it appears here: compiler support and tests must exist before a feature is marked implemented.
+
+## 1. Notation
+
+- `::=` means “is defined as”.
+- `|` means “or”.
+- `[ ... ]` means optional.
+- `{ ... }` means zero or more repetitions.
+- Parentheses group grammar alternatives.
+- Quoted strings are literal source characters.
+- `EOF` means end of file.
+
+## 2. Source layout
+
+```ebnf
+program          ::= { newline | comment | statement newline }
+statement        ::= simple_statement | block_statement
+simple_statement ::= print_statement
+                   | calculate_statement
+                   | storage_statement
+                   | function_call_statement
+                   | return_statement
+                   | import_statement
+block_statement  ::= condition_block
+                   | repetition_block
+                   | function_block
+```
+
+A simple statement ends at a newline. A block opener also ends at a newline; its body contains statements and ends with the exact matching terminator. Blank lines are allowed. A comment occupies the rest of its line.
+
+## 3. Lexical grammar
+
+```ebnf
+letter           ::= "A"…"Z" | "a"…"z" | unicode_letter
+digit            ::= "0"…"9"
+identifier_start ::= letter | "_"
+identifier_part  ::= identifier_start | digit
+identifier       ::= identifier_start { identifier_part }
+
+integer          ::= digit { digit }
+decimal          ::= digit { digit } "." digit { digit }
+number           ::= integer | decimal
+
+quoted_name      ::= '"' { name_character | escaped_quote | escaped_backslash } '"'
+escaped_quote    ::= '\\' '"'
+escaped_backslash ::= '\\' '\\'
+
+text_literal     ::= "##" '"' { text_character } '"' "##"
+comment          ::= "!!" { any_character_except_newline }
+
+newline          ::= LF | CR LF
+```
+
+Names and text are different token types. A quoted name identifies a storage item, function, module or other named entity. A text literal is written with the full `##"..."##` wrapper. Text literals cannot cross a line. The exact escape rules for text literals must be implemented and tested before escapes are considered part of the stable language.
+
+Whitespace between tokens is ignored except that a newline ends a simple statement. Keywords are lowercase and case-sensitive.
+
+## 4. Program command prefix
+
+Every executable statement begins with this exact prefix:
+
+```ebnf
+command_prefix ::= "when" "local" "entity"
+```
+
+The prefix is part of NexLang's command syntax. It is not a conditional statement and does not have Rust, C, or JavaScript semantics.
+
+## 5. Simple statements
+
+### 5.1 Printing and calculation
+
+```ebnf
+print_statement ::= command_prefix "start" "action" '"print"'
+                    "active" "text" "result" "prints" grouped_expression
+
+calculate_statement ::= command_prefix "start" "action" '"calculate"'
+                        "active" "math" "result" "stores"
+                        grouped_expression "into" quoted_name
+
+grouped_expression ::= "(" expression ")"
+```
+
+### 5.2 Storage
+
+```ebnf
+storage_statement ::= create_storage
+                    | change_storage
+                    | read_storage
+                    | delete_storage
+
+create_storage ::= command_prefix "create" "storage" quoted_name
+                   "kind" type_name "value" grouped_expression
+
+change_storage ::= command_prefix "change" "storage" quoted_name
+                   "value" grouped_expression
+
+read_storage   ::= command_prefix "read" "storage" quoted_name
+                   "result" "stores" "into" quoted_name
+
+delete_storage ::= command_prefix "delete" "storage" quoted_name
+
+type_name      ::= "text" | "number" | "decimal" | "flag" | "empty"
+```
+
+### 5.3 Functions and imports
+
+```ebnf
+function_call_statement ::= command_prefix "start" "function" quoted_name
+                            "with" "values" argument_list
+                            [ "result" "stores" "into" quoted_name ]
+
+argument_list ::= "(" [ expression { "," expression } ] ")"
+
+return_statement ::= command_prefix "result" "returns"
+                     ( "empty" | grouped_expression )
+
+import_statement ::= command_prefix "import" "module" quoted_name
+
+parameter_list ::= "(" [ parameter { "," parameter } ] ")"
+parameter      ::= quoted_name ":" type_name
+```
+
+## 6. Block statements
+
+### 6.1 Conditions
+
+```ebnf
+condition_block ::= condition_header newline
+                    block_body
+                    [ "otherwise" newline block_body ]
+                    "end" "condition"
+
+condition_header ::= command_prefix "check" "value" quoted_name
+                     comparison_operator expression "then"
+```
+
+### 6.2 Repetitions
+
+```ebnf
+repetition_block ::= counted_repetition | conditional_repetition
+
+counted_repetition ::= command_prefix "repeat" "action" quoted_name
+                       "count" integer "times" newline
+                       block_body
+                       "end" "repetition"
+
+conditional_repetition ::= command_prefix "repeat" "action" quoted_name
+                           "during" "value" quoted_name
+                           comparison_operator expression newline
+                           block_body
+                           "end" "repetition"
+```
+
+### 6.3 Functions
+
+```ebnf
+function_block ::= command_prefix "create" "function" quoted_name
+                   "inputs" parameter_list
+                   "returns" type_name newline
+                   block_body
+                   "end" "function"
+
+block_body ::= { newline | comment | statement newline }
+```
+
+A block terminator must match its opener. `otherwise` is permitted only once in a condition block and cannot appear in repetition or function blocks.
+
+## 7. Expressions
+
+The following grammar defines precedence from lowest to highest. Binary operators at each level associate left-to-right, except exponentiation, which associates right-to-left. Unary operators bind less tightly than exponentiation.
+
+```ebnf
+expression       ::= logical_or
+
+logical_or       ::= logical_and { "or" logical_and }
+logical_and      ::= comparison { "and" comparison }
+comparison       ::= additive [ comparison_operator additive ]
+
+comparison_operator ::= "==" | "!=" | "<" | ">" | "<=" | ">="
+                      | "equal" "to"
+                      | "equals"
+                      | "not" "equal" "to"
+                      | "less" "than"
+                      | "greater" "than"
+                      | "less" "than" "or" "equal" "to"
+                      | "greater" "than" "or" "equal" "to"
+
+additive         ::= multiplicative { ("+" | "-") multiplicative }
+multiplicative   ::= unary { ("*" | "/" | "%") unary }
+unary            ::= ("-" | "not") unary | power
+power            ::= primary [ "^" unary ]
+
+primary          ::= number
+                   | text_literal
+                   | quoted_name
+                   | identifier
+                   | "enabled"
+                   | "disabled"
+                   | "empty"
+                   | "(" expression ")"
+```
+
+Comparisons are non-associative: a chain such as `a < b < c` must be rejected unless a future language revision explicitly defines its meaning.
+
+## 8. Reserved words
+
+The following words are reserved by the NexLang grammar and cannot be used as ordinary identifiers:
+
+```text
+when local entity start action active text result prints
+create storage kind value change read stores into delete
+check greater less equal than or not then otherwise end
+repeat count times during function inputs returns with values
+import module calculate number decimal flag empty enabled disabled
+```
+
+A reserved word inside a quoted name or text literal is data, not a keyword. NexLang source files do not accept Rust declarations or Rust statement syntax.
+
+## 9. Syntax errors
+
+A conforming parser must reject, with a source location and useful diagnostic:
+
+- missing or unexpected command-prefix words;
+- missing required operands, names, types, parentheses or terminators;
+- malformed text literals and quoted names;
+- unknown statement forms;
+- mismatched block terminators;
+- duplicate or misplaced `otherwise`;
+- trailing tokens after a complete statement;
+- invalid expression sequences and chained comparisons.
+
+Type errors, unknown names and invalid operations are semantic errors, not grammar errors.
+
+## 10. Implementation status
+
+This grammar is a draft contract, not a claim that every production is implemented. The current compiler core supports a subset of the productions above. Before this grammar is declared stable, the parser, semantic checks, tests, examples, and VS Code grammar must be brought into agreement. In particular, text-literal escaping, expression precedence, and complete block parsing require explicit conformance tests.

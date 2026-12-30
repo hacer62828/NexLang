@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <filesystem>
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -1373,7 +1374,7 @@ static NexAllocation *nv_allocations = NULL;
 static void nv_arithmetic_error(const char *message) {
     snprintf(nv_last_error, sizeof(nv_last_error), "%s", message ? message : "unknown failure");
     if (nv_active_error_frame) longjmp(nv_active_error_frame->environment, 1);
-    fprintf(stderr, "NexLang runtime: %s\\n", nv_last_error);
+    fprintf(stderr, "NexLang runtime: %s\n", nv_last_error);
     exit(1);
 }
 static void *nv_allocate(size_t size);
@@ -1488,7 +1489,7 @@ static NexValue nv_openpath(NexValue path) {
     if (path.kind != NV_TEXT) nv_arithmetic_error("openpath requires text path");
     size_t capacity = 1024, length = 0;
     char *result = (char *)nv_allocate(capacity);
-    result[0] = '\\0';
+    result[0] = '\0';
 #ifdef _WIN32
     char pattern[4096];
     if (snprintf(pattern, sizeof(pattern), "%s\\\\*", path.text) >= (int)sizeof(pattern)) nv_arithmetic_error("openpath path is too long");
@@ -1500,7 +1501,7 @@ static NexValue nv_openpath(NexValue path) {
         if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
         size_t n = strlen(name);
         while (capacity < length + n + 2) { capacity *= 2; char *larger = (char *)nv_allocate(capacity); memcpy(larger, result, length + 1); result = larger; }
-        memcpy(result + length, name, n); length += n; result[length++] = '\\n'; result[length] = '\\0';
+        memcpy(result + length, name, n); length += n; result[length++] = '\n'; result[length] = '\0';
     } while (FindNextFileA(search, &entry));
     FindClose(search);
 #else
@@ -1511,7 +1512,7 @@ static NexValue nv_openpath(NexValue path) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
         size_t n = strlen(entry->d_name);
         while (capacity < length + n + 2) { if (capacity > ((size_t)-1) / 2) nv_arithmetic_error("directory listing is too large"); capacity *= 2; char *larger = (char *)nv_allocate(capacity); memcpy(larger, result, length + 1); result = larger; }
-        memcpy(result + length, entry->d_name, n); length += n; result[length++] = '\\n'; result[length] = '\\0';
+        memcpy(result + length, entry->d_name, n); length += n; result[length++] = '\n'; result[length] = '\0';
     }
     closedir(directory);
 #endif
@@ -1657,7 +1658,7 @@ static NexValue nv_read_text(void) {
     char buffer[4096];
     if (!fgets(buffer, sizeof(buffer), stdin)) return nv_text("");
     size_t length = strlen(buffer);
-    while (length > 0 && (buffer[length - 1] == '\\n' || buffer[length - 1] == '\\r')) buffer[--length] = '\\0';
+    while (length > 0 && (buffer[length - 1] == '\n' || buffer[length - 1] == '\r')) buffer[--length] = '\0';
     char *copy = (char *)malloc(length + 1);
     if (!copy) nv_arithmetic_error("out of memory while reading text");
     memcpy(copy, buffer, length + 1);
@@ -1987,15 +1988,15 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case StmtKind::FileErase:
                 indent(out,depth); out << "nv_file_erase(" << emitExpression(s.expression,parameters) << ");\n"; break;
             case StmtKind::OpenPath:
-                indent(out,depth); out << var(s.action) << " = nv_openpath(" << emitExpression(s.expression,parameters) << ");\\n"; break;
+                indent(out,depth); out << var(s.action) << " = nv_openpath(" << emitExpression(s.expression,parameters) << ");\n"; break;
             case StmtKind::RunProcess:
-                indent(out,depth); out << var(s.action) << " = nv_number(nv_runprocess(" << emitExpression(s.expression,parameters) << "));\\n"; break;
+                indent(out,depth); out << var(s.action) << " = nv_number(nv_runprocess(" << emitExpression(s.expression,parameters) << "));\n"; break;
             case StmtKind::EndProcess:
-                indent(out,depth); out << "exit((int)nv_count(" << emitExpression(s.expression,parameters) << "));\\n"; break;
+                indent(out,depth); out << "exit((int)nv_count(" << emitExpression(s.expression,parameters) << "));\n"; break;
             case StmtKind::AskAccess:
-                indent(out,depth); out << var(s.action) << " = nv_askaccess(" << emitExpression(s.arguments[0],parameters) << ", " << emitExpression(s.arguments[1],parameters) << ");\\n"; break;
+                indent(out,depth); out << var(s.action) << " = nv_askaccess(" << emitExpression(s.arguments[0],parameters) << ", " << emitExpression(s.arguments[1],parameters) << ");\n"; break;
             case StmtKind::InspectSystem:
-                indent(out,depth); out << var(s.action) << " = nv_inspectsys(" << emitExpression(s.expression,parameters) << ");\\n"; break;
+                indent(out,depth); out << var(s.action) << " = nv_inspectsys(" << emitExpression(s.expression,parameters) << ");\n"; break;
             case StmtKind::LinkUp:
                 indent(out,depth); out << var(s.action) << " = nv_linkup(" << emitExpression(s.arguments[0],parameters) << ", " << emitExpression(s.arguments[1],parameters) << ");\n"; break;
             case StmtKind::SendPacket:

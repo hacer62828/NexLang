@@ -1,0 +1,9 @@
+when local entity forgeval "number_of_bytes" kind byteval value (255)
+when local entity sayforth ("number_of_bytes")
+when local entity forgeval "symbol" kind letterval value (##"λ"##)
+when local entity sayforth ("symbol")
+when local entity craftproc "byte_identity" inputs ("value": byteval) returns byteval
+    when local entity sendback ("value")
+end craftproc
+when local entity runproc "byte_identity" with values (65) result stores into "result"
+when local entity sayforth ("result")

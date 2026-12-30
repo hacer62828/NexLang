@@ -77,6 +77,20 @@ set_tests_properties(native_vocabulary_expansion_output PROPERTIES DEPENDS nativ
 
 
 
+
+add_test(NAME valid_primitive_types_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/primitive_types.nexl)
+add_test(NAME native_primitive_types_build
+  COMMAND nexlangc ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/primitive_types.nexl -o ${CMAKE_CURRENT_BINARY_DIR}/nexlang_primitive_types_test)
+add_test(NAME native_primitive_types_output
+  COMMAND ${CMAKE_COMMAND}
+    -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/nexlang_primitive_types_test
+    "-DEXPECTED=255
+λ
+65"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
+set_tests_properties(native_primitive_types_output PROPERTIES DEPENDS native_primitive_types_build)
+
 add_test(NAME valid_memory_operations_check
   COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/memory_operations.nexl)
 add_test(NAME native_memory_operations_build

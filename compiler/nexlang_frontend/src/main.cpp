@@ -134,11 +134,13 @@ private:
     }
 };
 
-enum class Type { Text, Number, Decimal, Flag, Empty, List, Record, Memory, File, Connection, Process, Task, Dynamic, Invalid };
+enum class Type { Text, Letter, Number, Byte, Decimal, Flag, Empty, List, Record, Memory, File, Connection, Process, Task, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
+        case Type::Letter: return "letter";
         case Type::Number: return "number";
+        case Type::Byte: return "byte";
         case Type::Decimal: return "decimal";
         case Type::Flag: return "flag";
         case Type::Empty: return "empty";
@@ -156,8 +158,10 @@ std::string typeName(Type type) {
 }
 Type parseType(const Token& token) {
     if (token.kind != TokenKind::Word) throw Error("expected a NexLang kind", token.line, token.column);
-    if (token.value == "text" || token.value == "textval" || token.value == "letterval") return Type::Text;
-    if (token.value == "number" || token.value == "wholeval" || token.value == "byteval") return Type::Number;
+    if (token.value == "text" || token.value == "textval") return Type::Text;
+    if (token.value == "letterval") return Type::Letter;
+    if (token.value == "number" || token.value == "wholeval") return Type::Number;
+    if (token.value == "byteval") return Type::Byte;
     if (token.value == "decimal" || token.value == "decimalval") return Type::Decimal;
     if (token.value == "flag" || token.value == "truthval") return Type::Flag;
     if (token.value == "empty" || token.value == "emptyval") return Type::Empty;
@@ -888,10 +892,14 @@ public:
 private:
     SemanticResult result_;
     int loopDepth_ = 0;
-    static bool numeric(Type type) { return type == Type::Number || type == Type::Decimal || type == Type::Dynamic; }
+    static bool numeric(Type type) { return type == Type::Number || type == Type::Byte || type == Type::Decimal || type == Type::Dynamic; }
+    static bool textual(Type type) { return type == Type::Text || type == Type::Letter || type == Type::Dynamic; }
     static bool compatible(Type actual, Type expected) {
         return actual == expected || actual == Type::Dynamic || expected == Type::Dynamic ||
-            (actual == Type::Number && expected == Type::Decimal);
+            (actual == Type::Number && (expected == Type::Decimal || expected == Type::Byte)) ||
+            (actual == Type::Byte && expected == Type::Number) ||
+            (actual == Type::Text && expected == Type::Letter) ||
+            (actual == Type::Letter && expected == Type::Text);
     }
     [[noreturn]] static void fail(const Statement& s, const std::string& message) {
         throw Error(message, s.line, s.column);
@@ -961,7 +969,7 @@ private:
                     if (!numeric(left) || !numeric(right)) fail(owner, "ordering comparisons currently require numeric values");
                     return Type::Flag;
                 }
-                if (op == "+" && left == Type::Text && right == Type::Text) return Type::Text;
+                if (op == "+" && textual(left) && textual(right)) return Type::Text;
                 if (!numeric(left) || !numeric(right)) fail(owner, "math operators require numeric values");
                 if (op == "/") return Type::Decimal;
                 return (left == Type::Decimal || right == Type::Decimal) ? Type::Decimal : Type::Number;
@@ -1156,6 +1164,7 @@ private:
                 const auto target = requireVariable(s.name, variables, s);
                 const auto actual = infer(s.expression, variables, s);
                 if (!compatible(actual, target)) fail(s, "assigned value kind does not match storage '" + s.name + "'");
+                s.declaredType = target;
                 break;
             }
             case StmtKind::StorageRead: {
@@ -1228,6 +1237,7 @@ private:
                 const auto actual = s.expression->kind == ExprKind::Empty ? Type::Empty : infer(s.expression, variables, s);
                 if (s.expression->kind == ExprKind::Empty) s.expression->inferredType = Type::Empty;
                 if (!compatible(actual, returnType)) fail(s, "function must return " + typeName(returnType) + ", not " + typeName(actual));
+                s.declaredType = returnType;
                 break;
             }
             case StmtKind::FunctionCall: {
@@ -1371,7 +1381,13 @@ public:
             for (const auto& name : function.declarations) {
                 if (!parameters.count(name)) out << "    NexValue v_" << hexName(name) << " = nv_empty();\n";
             }
+            for (const auto& parameter : function.parameters) {
+                if (parameter.type == Type::Byte) out << "    p_" << hexName(parameter.name) << " = nv_byte(p_" << hexName(parameter.name) << ");\n";
+                else if (parameter.type == Type::Letter) out << "    p_" << hexName(parameter.name) << " = nv_letter(p_" << hexName(parameter.name) << ");\n";
+            }
+            currentFunctionReturnType_ = function.returnType;
             for (const auto& child : function.body) emitStatement(out, child, 1, parameters);
+            currentFunctionReturnType_ = Type::Invalid;
             if (function.returnType == Type::Empty) out << "    return nv_empty();\n";
             out << "}\n";
         }
@@ -1381,6 +1397,7 @@ private:
     const IRProgram& program_;
     std::size_t loopId_ = 0;
     std::size_t errorScopeId_ = 0;
+    Type currentFunctionReturnType_ = Type::Invalid;
     static std::string runtime() {
         return R"C(
 #define _POSIX_C_SOURCE 200112L
@@ -1529,6 +1546,29 @@ static NexValue nv_text(const char *x) { NexValue v = {NV_TEXT,0,0.0,0,x ? x : "
 static void nv_raise_failure(NexValue message) {
     if (message.kind != NV_TEXT) nv_arithmetic_error("raisefail requires a text message");
     nv_arithmetic_error(message.text);
+}
+static NexValue nv_byte(NexValue value) {
+    if (value.kind != NV_NUMBER && value.kind != NV_DECIMAL) nv_arithmetic_error("byteval requires a numeric value");
+    const double n = nv_as_decimal(value);
+    if (!isfinite(n) || n < 0 || n > 255 || floor(n) != n) nv_arithmetic_error("byteval must be a whole number from 0 to 255");
+    return nv_number((long long)n);
+}
+static NexValue nv_letter(NexValue value) {
+    if (value.kind != NV_TEXT || !value.text) nv_arithmetic_error("letterval requires a text value");
+    const unsigned char *p = (const unsigned char *)value.text;
+    const size_t length = strlen(value.text);
+    size_t expected = 0;
+    if (length == 0) nv_arithmetic_error("letterval cannot be empty");
+    if (p[0] < 0x80) expected = 1;
+    else if (p[0] >= 0xC2 && p[0] <= 0xDF) expected = 2;
+    else if (p[0] >= 0xE0 && p[0] <= 0xEF) expected = 3;
+    else if (p[0] >= 0xF0 && p[0] <= 0xF4) expected = 4;
+    else nv_arithmetic_error("letterval must contain one valid UTF-8 character");
+    if (length != expected) nv_arithmetic_error("letterval must contain exactly one character");
+    for (size_t i = 1; i < expected; ++i) if ((p[i] & 0xC0) != 0x80) nv_arithmetic_error("letterval contains invalid UTF-8");
+    if (expected >= 3 && ((p[0] == 0xE0 && p[1] < 0xA0) || (p[0] == 0xED && p[1] >= 0xA0))) nv_arithmetic_error("letterval contains invalid UTF-8");
+    if (expected == 4 && ((p[0] == 0xF0 && p[1] < 0x90) || (p[0] == 0xF4 && p[1] >= 0x90))) nv_arithmetic_error("letterval contains invalid UTF-8");
+    return nv_text(value.text);
 }
 static NexValue nv_list(void) {
     NexValue value = {NV_LIST,0,0.0,0,NULL,NULL,NULL,NULL,NV_INVALID_SOCKET,NULL};
@@ -2240,9 +2280,16 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case StmtKind::StorageCreate:
                 indent(out,depth);
                 if (s.declaredType == Type::Record) out << var(s.name) << " = nv_record();\n";
+                else if (s.declaredType == Type::Byte) out << var(s.name) << " = nv_byte(" << emitExpression(s.expression,parameters) << ");\n";
+                else if (s.declaredType == Type::Letter) out << var(s.name) << " = nv_letter(" << emitExpression(s.expression,parameters) << ");\n";
                 else out << var(s.name) << " = " << emitExpression(s.expression,parameters) << ";\n";
                 break;
             case StmtKind::StorageSet:
+                indent(out,depth);
+                if (s.declaredType == Type::Byte) out << var(s.name) << " = nv_byte(" << emitExpression(s.expression,parameters) << ");\n";
+                else if (s.declaredType == Type::Letter) out << var(s.name) << " = nv_letter(" << emitExpression(s.expression,parameters) << ");\n";
+                else out << var(s.name) << " = " << emitExpression(s.expression,parameters) << ";\n";
+                break;
             case StmtKind::Calculate:
                 indent(out,depth); out << var(s.name) << " = " << emitExpression(s.expression,parameters) << ";\n"; break;
             case StmtKind::StorageRead:
@@ -2271,7 +2318,11 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case StmtKind::Function:
                 break;
             case StmtKind::Return:
-                indent(out,depth); out << "return " << emitExpression(s.expression,parameters) << ";\n"; break;
+                indent(out,depth);
+                if (currentFunctionReturnType_ == Type::Byte) out << "return nv_byte(" << emitExpression(s.expression,parameters) << ");\n";
+                else if (currentFunctionReturnType_ == Type::Letter) out << "return nv_letter(" << emitExpression(s.expression,parameters) << ");\n";
+                else out << "return " << emitExpression(s.expression,parameters) << ";\n";
+                break;
             case StmtKind::FunctionCall: {
                 indent(out,depth);
                 if (!s.action.empty()) out << var(s.action) << " = ";

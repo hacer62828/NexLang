@@ -196,7 +196,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FieldSet, FieldGet, FieldDrop, FieldCount, MemoryAllocate, MemoryRead, MemoryWrite, MemoryRelease, MemoryCount, BufferRead, BufferWrite, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FieldSet, FieldGet, FieldDrop, FieldCount, MemoryAllocate, MemoryRead, MemoryWrite, MemoryRelease, MemoryCount, BufferRead, BufferWrite, BufferCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -408,6 +408,11 @@ public:
         if (takeWord("countvals")) {
             Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
+        }
+        if (takeWord("countbuf")) {
+            Statement s = base(StmtKind::BufferCount);
+            s.name = readName(); requireWord("result"); requireWord("stores"); requireWord("into");
+            s.action = readName(); ensureEnd(); return s;
         }
         if (takeWord("readf32") || takeWord("readf64") || takeWord("readu32") || takeWord("readi64")) {
             Statement s = base(StmtKind::BufferRead);
@@ -1102,6 +1107,10 @@ private:
             case StmtKind::MemoryCount:
                 if (requireVariable(s.name, variables, s) != Type::Memory) fail(s, "countmem requires memory storage");
                 assign(s.action, Type::Number, variables, declarations, s, true); break;
+            case StmtKind::BufferCount:
+                if (requireVariable(s.name, variables, s) != Type::Buffer) fail(s, "countbuf requires bufferval storage");
+                assign(s.action, Type::Number, variables, declarations, s, true);
+                break;
             case StmtKind::BufferRead: {
                 if (requireVariable(s.name, variables, s) != Type::Buffer) fail(s, "typed buffer reads require bufferval storage");
                 if (!numeric(infer(s.expression, variables, s))) fail(s, "typed buffer offset must be numeric");
@@ -1976,6 +1985,11 @@ static long long nv_memory_count(NexValue handle) {
     if (handle.memory->length > (size_t)LLONG_MAX) nv_arithmetic_error("memory block is too large to count");
     return (long long)handle.memory->length;
 }
+static NexValue nv_buffer_count(NexValue handle) {
+    if (handle.kind != NV_BUFFER || !handle.buffer) nv_arithmetic_error("countbuf received an invalid buffer");
+    if (handle.buffer->byte_length > (uint64_t)LLONG_MAX) nv_arithmetic_error("buffer byte length exceeds the NexLang number range");
+    return nv_number((long long)handle.buffer->byte_length);
+}
 static NexValue nv_buffer(nexlang_buffer *buffer) {
     if (!buffer || (buffer->byte_length > 0 && !buffer->data)) nv_arithmetic_error("bufferval requires a valid data pointer and length");
     NexValue value = nv_empty();
@@ -2386,7 +2400,9 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << "nv_memory_release(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
             case StmtKind::MemoryCount:
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_memory_count(" << var(s.name) << "));\n"; break;
-            case StmtKind::BufferRead: {
+                        case StmtKind::BufferCount:
+                indent(out,depth); out << var(s.action) << " = nv_buffer_count(" << var(s.name) << ");\\n"; break;
+case StmtKind::BufferRead: {
                 static const std::map<std::string,std::string> readers = {
                     {"f32","nv_buffer_read_f32"},{"f64","nv_buffer_read_f64"},
                     {"u32","nv_buffer_read_u32"},{"i64","nv_buffer_read_i64"}

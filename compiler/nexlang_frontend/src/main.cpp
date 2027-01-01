@@ -895,6 +895,16 @@ public:
         for (const auto& statement : program.statements) {
             if (statement.kind == StmtKind::Function) {
                 if (result_.functions.count(statement.name)) fail(statement, "function '" + statement.name + "' is already declared");
+                if (statement.exported) {
+                    const auto nativeType = [](Type type) {
+                        return type == Type::Number || type == Type::Decimal || type == Type::Flag ||
+                               type == Type::Buffer || type == Type::Empty;
+                    };
+                    if (!nativeType(statement.declaredType)) fail(statement, "exported return kind must be number, decimal, flag, bufferval or empty");
+                    for (const auto& parameter : statement.parameters)
+                        if (!nativeType(parameter.type) || parameter.type == Type::Empty)
+                            fail(statement, "exported inputs must be number, decimal, flag or bufferval");
+                }
                 FunctionInfo info; info.returnType = statement.declaredType; info.parameters = statement.parameters;
                 std::set<std::string> seen;
                 for (const auto& parameter : statement.parameters) {
@@ -1442,13 +1452,13 @@ public:
         }
         for (const auto& function : program_.functions) {
             if (!function.exported) continue;
-            out << "\\nNEX_EXPORT " << cAbiType(function.returnType) << " " << function.name << "(";
+            out << "\nNEX_EXPORT " << cAbiType(function.returnType) << " " << function.name << "(";
             for (std::size_t i = 0; i < function.parameters.size(); ++i) {
                 if (i) out << ", ";
                 out << cAbiType(function.parameters[i].type) << " a" << i;
             }
             if (function.parameters.empty()) out << "void";
-            out << ") {\\n";
+            out << ") {\n";
             std::ostringstream call;
             call << "fn_" << hexName(function.name) << "(";
             for (std::size_t i = 0; i < function.parameters.size(); ++i) {
@@ -1461,15 +1471,15 @@ public:
             }
             call << ")";
             if (function.returnType == Type::Empty) {
-                out << "    (void)" << call.str() << ";\\n    return;\\n";
+                out << "    (void)" << call.str() << ";\n    return;\n";
             } else {
-                out << "    NexValue result = " << call.str() << ";\\n";
-                if (function.returnType == Type::Number) out << "    return (int64_t)nv_count(result);\\n";
-                else if (function.returnType == Type::Decimal) out << "    return nv_as_decimal(result);\\n";
-                else if (function.returnType == Type::Flag) out << "    return (int32_t)nv_truth(result);\\n";
-                else if (function.returnType == Type::Buffer) out << "    return result.buffer;\\n";
+                out << "    NexValue result = " << call.str() << ";\n";
+                if (function.returnType == Type::Number) out << "    return (int64_t)nv_count(result);\n";
+                else if (function.returnType == Type::Decimal) out << "    return nv_as_decimal(result);\n";
+                else if (function.returnType == Type::Flag) out << "    return (int32_t)nv_truth(result);\n";
+                else if (function.returnType == Type::Buffer) out << "    return result.buffer;\n";
             }
-            out << "}\\n";
+            out << "}\n";
         }
         return out.str();
     }
@@ -1979,9 +1989,9 @@ static size_t nv_buffer_offset(NexValue handle, NexValue index, size_t width) {
     if (index.kind != NV_NUMBER && index.kind != NV_DECIMAL) nv_arithmetic_error("typed buffer offset must be numeric");
     const double offset_value = nv_as_decimal(index);
     if (!isfinite(offset_value) || offset_value < 0.0 || floor(offset_value) != offset_value ||
-        offset_value > (double)UINT64_MAX) nv_arithmetic_error("typed buffer offset is out of range");
+        offset_value >= 18446744073709551616.0) nv_arithmetic_error("typed buffer offset is out of range");
     const uint64_t offset = (uint64_t)offset_value;
-    if (offset > handle.buffer->byte_length || width > handle.buffer->byte_length - offset)
+    if (offset > handle.buffer->byte_length || width > handle.buffer->byte_length - offset || offset > (uint64_t)SIZE_MAX)
         nv_arithmetic_error("typed buffer access exceeds the borrowed buffer length");
     return (size_t)offset;
 }
@@ -2382,7 +2392,7 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                     {"u32","nv_buffer_read_u32"},{"i64","nv_buffer_read_i64"}
                 };
                 indent(out,depth); out << var(s.action) << " = " << readers.at(s.module) << "("
-                    << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\\n"; break;
+                    << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\n"; break;
             }
             case StmtKind::BufferWrite: {
                 static const std::map<std::string,std::string> writers = {
@@ -2390,7 +2400,7 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                     {"u32","nv_buffer_write_u32"},{"i64","nv_buffer_write_i64"}
                 };
                 indent(out,depth); out << writers.at(s.module) << "(" << var(s.name) << ", "
-                    << emitExpression(s.expression,parameters) << ", " << emitExpression(s.arguments.at(0),parameters) << ");\\n"; break;
+                    << emitExpression(s.expression,parameters) << ", " << emitExpression(s.arguments.at(0),parameters) << ");\n"; break;
             }
             case StmtKind::FileOpen:
                 indent(out,depth); out << var(s.action) << " = nv_file_open(" << emitExpression(s.expression,parameters) << ", \"r\");\n"; break;

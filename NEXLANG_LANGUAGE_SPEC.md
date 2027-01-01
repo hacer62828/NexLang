@@ -339,13 +339,43 @@ The compilation pipeline is:
 
 The C source is an implementation intermediate only. It is not accepted as NexLang source and does not change the syntax of `.nexl` files.
 
-## 23. Prototype language subset
+## 23. Implemented compiler subset and native ABI
 
-Currently implemented: `text`, `number`, `decimal`, `flag`, and `empty` values; printing; storage creation, change, read, and delete; arithmetic and boolean expressions; numeric comparisons; conditions with `otherwise`; counted and condition-based repetitions; typed functions and function calls; and the placeholder `math` module import.
+The standalone compiler implements the following in its current tested frontend/runtime subset:
 
-The prototype performs basic static checks for unknown/deleted storage, duplicate storage, incompatible assignments, invalid operators, unknown functions, incorrect function argument counts and types, and missing return paths in non-empty functions.
+- Primitive text, letter, number, byte, decimal, flag and empty values.
+- Lists and records, including field updates and indexed list operations.
+- Managed byte memory with allocation, bounds-checked reads/writes and release.
+- Borrowed native byte spans (bufferval) with an explicit data pointer and byte length.
+- File operations, directory listing, process/system inspection, network sockets, tasks and error-handling blocks.
+- Arithmetic, boolean expressions, comparisons, conditions, counted/conditional repetitions, typed functions, module loading and semantic checks.
+- Exported native functions with stable C-callable scalar and buffer argument types.
+- Host-native shared-library output through the compiler's C11 backend.
 
-Not implemented by the prototype yet: arrays/collections, file I/O, networking, tasks/concurrency, classes/objects, native system access, explicit memory management, full module loading, a stable public ABI, optimization passes over a standalone NexLang IR, and a direct LLVM or machine-code backend. These remain design or future implementation work and must not be presented as working features.
+### Native function export
+
+An exported function is declared with the NexLang command syntax:
+
+    when local entity export function "dme_buffer_check" inputs ("buffer": bufferval) returns number
+        when local entity countbuf "buffer" result stores into "byte_count"
+        when local entity result returns (byte_count)
+    end function
+
+The current C ABI mapping is fixed-width: number maps to int64_t, decimal to double, flag to int32_t, bufferval to a pointer to nexlang_buffer, and empty to void. Other exported parameter or return kinds are rejected by semantic analysis. The native header is in compiler/nexlang_frontend/include/nexlang_native_abi.h.
+
+A nexlang_buffer is a borrowed byte span. The host owns the data and must keep it alive throughout each call. Every typed operation checks the requested byte range against the declared span length. Typed operations currently include readf32, readf64, readu32, readi64 and their write counterparts. These operations use the host machine's native byte order; applications exchanging serialized files must convert their data to the agreed format before calling the engine.
+
+### Shared libraries
+
+Build a library with:
+
+    ./build/nexlang/nexlangc --shared module.nexl -o libmodule.so
+
+The source remains NexLang. C11 is an internal compiler-generated representation, and an installed C compiler performs the final host link. This is not a direct LLVM or handwritten C++ physics implementation.
+
+The native ABI tests compile a shared library, load it from Python ctypes, call exported symbols and test that undersized buffers are rejected before typed data is accessed. A C ABI test is not a substitute for testing the full simulation engine or its game integration.
+
+Every feature is considered implemented only after positive examples, negative examples, semantic checks, and native compilation/runtime tests are added.
 
 ## 24. Build and use the prototype
 

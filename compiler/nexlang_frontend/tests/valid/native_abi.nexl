@@ -11,3 +11,8 @@ when local entity export function "dme_buffer_roundtrip" inputs ("buffer": buffe
     when local entity writeu32 "buffer" at (4) value (value + 1)
     when local entity result returns (value)
 end function
+
+when local entity export function "dme_buffer_read_oob" inputs ("buffer": bufferval) returns number
+    when local entity readu32 "buffer" at (6) result stores into "value"
+    when local entity result returns (value)
+end function

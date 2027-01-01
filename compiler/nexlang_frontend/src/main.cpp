@@ -1468,6 +1468,17 @@ public:
             }
             if (function.parameters.empty()) out << "void";
             out << ") {\n";
+            out << "    NexErrorFrame error_frame;\n"
+                << "    error_frame.previous = nv_active_error_frame;\n"
+                << "    nv_active_error_frame = &error_frame;\n"
+                << "    if (setjmp(error_frame.environment) != 0) {\n"
+                << "        nv_active_error_frame = error_frame.previous;\n";
+            if (function.returnType == Type::Number) out << "        return -127;\n";
+            else if (function.returnType == Type::Decimal) out << "        return NAN;\n";
+            else if (function.returnType == Type::Flag) out << "        return 0;\n";
+            else if (function.returnType == Type::Buffer) out << "        return NULL;\n";
+            else out << "        return;\n";
+            out << "    }\n";
             std::ostringstream call;
             call << "fn_" << hexName(function.name) << "(";
             for (std::size_t i = 0; i < function.parameters.size(); ++i) {
@@ -1480,9 +1491,11 @@ public:
             }
             call << ")";
             if (function.returnType == Type::Empty) {
-                out << "    (void)" << call.str() << ";\n    return;\n";
+                out << "    (void)" << call.str() << ";\n";
+                out << "    nv_active_error_frame = error_frame.previous;\n    return;\n";
             } else {
                 out << "    NexValue result = " << call.str() << ";\n";
+                out << "    nv_active_error_frame = error_frame.previous;\n";
                 if (function.returnType == Type::Number) out << "    return (int64_t)nv_count(result);\n";
                 else if (function.returnType == Type::Decimal) out << "    return nv_as_decimal(result);\n";
                 else if (function.returnType == Type::Flag) out << "    return (int32_t)nv_truth(result);\n";
@@ -1569,8 +1582,8 @@ struct NexTask {
 static _Thread_local NexTask *nv_current_task = NULL;
 enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8, NV_RECORD = 9, NV_MEMORY = 10, NV_BUFFER = 11 };
 typedef struct NexErrorFrame { jmp_buf environment; struct NexErrorFrame *previous; } NexErrorFrame;
-static NexErrorFrame *nv_active_error_frame = NULL;
-static char nv_last_error[1024] = "";
+static _Thread_local NexErrorFrame *nv_active_error_frame = NULL;
+static _Thread_local char nv_last_error[1024] = "";
 
 typedef struct NexAllocation {
     void *memory;

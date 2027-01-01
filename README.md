@@ -194,58 +194,33 @@ when local entity start action "print" active text result prints ("sum")
 
 ## Current implementation
 
-The current standalone compiler prototype supports:
+The NexLang frontend now includes:
 
-- NexLang-specific tokenization and parsing
-- The command vocabulary documented above
-- The five built-in types: `text`, `number`, `decimal`, `flag`, and `empty`
-- Printing values
-- Creating, changing, reading, and deleting storage
-- Arithmetic, comparisons, and boolean expressions
-- Conditions with an `otherwise` branch
-- Counted and condition-based repetition
-- Typed function declarations, function calls, and return values
-- Basic name and type checking
+- Primitive numeric, text and flag kinds, lists, records and explicit memory blocks.
+- Bounded borrowed bufferval spans for native interop.
+- Typed buffer access: readf32, readf64, readu32, readi64, plus matching write commands.
+- Typed functions and C-callable export function declarations.
+- File, directory, process, network, task and error-handling commands.
+- Type checking, executable native compilation and shared-library output.
 
-The compiler emits C11 as an intermediate backend representation and invokes an installed C compiler to produce a native executable. This is a native compilation path, but it is not yet direct machine-code generation.
+The compiler lowers typed NexLang into a C11 intermediate representation and invokes GCC/Clang or another compatible C compiler for final host-native linking. The simulation logic remains .nexl; generated C is an implementation detail.
 
-### Recognized but not fully implemented
+### Native ABI example
 
-The `import module` statement is parsed, but actual module loading is not implemented. The compiler also does not yet implement arrays, file operations, networking, concurrency, classes, native system access, or explicit memory-management statements.
+    when local entity export function "buffer_size" inputs ("buffer": bufferval) returns number
+        when local entity countbuf "buffer" result stores into "size"
+        when local entity result returns (size)
+    end function
 
-## Build the compiler
+    ./build/nexlang/nexlangc --shared module.nexl -o libmodule.so
 
-### Requirements
+The public header is compiler/nexlang_frontend/include/nexlang_native_abi.h. Exported arguments currently support number, decimal, flag and bufferval; return kinds support these plus empty. Unsupported native signatures fail validation instead of receiving an unstable layout.
 
-- CMake 3.16 or newer
-- A C++17 compiler
-- An installed C compiler such as GCC or Clang
+A bufferval is a borrowed span containing a data pointer and its byte length. The host owns the memory and must keep it alive for the call. Typed access checks each byte range before reading or writing.
 
-### Build and test
+### Verification
 
-```sh
-cmake -S compiler/nexlang_frontend -B build/nexlang
-cmake --build build/nexlang --parallel
-ctest --test-dir build/nexlang --output-on-failure
-```
-
-### Compile a NexLang file
-
-```sh
-./build/nexlang/nexlangc hello.nexl -o hello
-./hello
-```
-
-Compiler options:
-
-- `--help` — show usage information
-- `--version` — show compiler version
-- `--check` — parse and type-check without producing an executable
-- `--emit-c` — write the generated C backend source
-- `-o PATH` — select the output path
-- `--cc PATH` — select the C compiler
-
-The C compiler defaults to `cc`. It can also be selected with the `CC` environment variable.
+The CI suite builds the compiler, runs positive and negative syntax tests, builds a shared library from a .nexl test program, and calls the exported functions through Python ctypes. It also verifies that a too-small span is rejected safely.
 
 ## Project files
 

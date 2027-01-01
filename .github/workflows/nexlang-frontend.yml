@@ -26,6 +26,10 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Configure NexLang frontend
         run: cmake -S compiler/nexlang_frontend -B build/nexlang
       - name: Build NexLang frontend
@@ -58,3 +62,6 @@ jobs:
             "$executable"
             echo "::endgroup::"
           done
+
+      - name: Test native ABI shared library
+        run: python3 compiler/nexlang_frontend/tests/test_native_abi.py build/nexlang/libnexlang_native_abi_test.so

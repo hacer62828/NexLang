@@ -25,11 +25,14 @@ simple_statement ::= print_statement
                    | calculate_statement
                    | storage_statement
                    | function_call_statement
+                   | typed_buffer_statement
+                   | buffer_count_statement
                    | return_statement
                    | import_statement
 block_statement  ::= condition_block
                    | repetition_block
                    | function_block
+                   | exported_function_block
 ```
 
 A simple statement ends at a newline. A block opener also ends at a newline; its body contains statements and ends with the exact matching terminator. Blank lines are allowed. A comment occupies the rest of its line.
@@ -105,10 +108,27 @@ read_storage   ::= command_prefix "read" "storage" quoted_name
 
 delete_storage ::= command_prefix "delete" "storage" quoted_name
 
-type_name      ::= "text" | "number" | "decimal" | "flag" | "empty"
+type_name      ::= "text" | "letterval" | "number" | "byteval" | "decimal"
+                 | "flag" | "empty" | "listval" | "recordval" | "memoryval"
+                 | "bufferval" | "fileval" | "connectionval" | "taskval" | "rawval"
 ```
 
-### 5.3 Functions and imports
+### 5.3 Typed buffer access
+
+```ebnf
+buffer_count_statement ::= command_prefix "countbuf" quoted_name
+                           "result" "stores" "into" quoted_name
+
+typed_buffer_statement ::= command_prefix ("readf32" | "readf64" | "readu32" | "readi64")
+                           quoted_name "at" grouped_expression
+                           "result" "stores" "into" quoted_name
+                         | command_prefix ("writef32" | "writef64" | "writeu32" | "writei64")
+                           quoted_name "at" grouped_expression "value" grouped_expression
+```
+
+These operations access caller-owned bufferval spans. Reads and writes are byte-offset based and bounds checked using the span length.
+
+### 5.4 Functions and imports
 
 ```ebnf
 function_call_statement ::= command_prefix "start" "function" quoted_name
@@ -166,6 +186,12 @@ function_block ::= command_prefix "create" "function" quoted_name
                    block_body
                    "end" "function"
 
+exported_function_block ::= command_prefix "export" "function" quoted_name
+                            "inputs" parameter_list
+                            "returns" type_name newline
+                            block_body
+                            "end" "function"
+
 block_body ::= { newline | comment | statement newline }
 ```
 
@@ -218,6 +244,8 @@ create storage kind value change read stores into delete
 check greater less equal than or not then otherwise end
 repeat count times during function inputs returns with values
 import module calculate number decimal flag empty enabled disabled
+export bufferval countbuf readf32 readf64 readu32 readi64
+writef32 writef64 writeu32 writei64
 ```
 
 A reserved word inside a quoted name or text literal is data, not a keyword. NexLang source files do not accept Rust declarations or Rust statement syntax.

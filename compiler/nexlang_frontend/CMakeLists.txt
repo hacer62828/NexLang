@@ -269,3 +269,17 @@ add_test(NAME native_empty_function_output
     -DEXPECTED=Ready
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_output.cmake)
 set_tests_properties(native_empty_function_output PROPERTIES DEPENDS native_empty_function_build)
+
+add_test(NAME valid_native_abi_check
+  COMMAND nexlangc --check ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/native_abi.nexl)
+add_test(NAME native_abi_shared_build
+  COMMAND nexlangc --shared ${CMAKE_CURRENT_SOURCE_DIR}/tests/valid/native_abi.nexl
+    -o ${CMAKE_CURRENT_BINARY_DIR}/libnexlang_native_abi_test.so)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME native_abi_external_call
+    COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_native_abi.py
+      ${CMAKE_CURRENT_BINARY_DIR}/libnexlang_native_abi_test.so)
+  set_tests_properties(native_abi_external_call PROPERTIES DEPENDS native_abi_shared_build)
+endif()

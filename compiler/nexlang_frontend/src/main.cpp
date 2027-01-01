@@ -134,7 +134,7 @@ private:
     }
 };
 
-enum class Type { Text, Letter, Number, Byte, Decimal, Flag, Empty, List, Record, Memory, File, Connection, Process, Task, Dynamic, Invalid };
+enum class Type { Text, Letter, Number, Byte, Decimal, Flag, Empty, List, Record, Memory, Buffer, File, Connection, Process, Task, Dynamic, Invalid };
 std::string typeName(Type type) {
     switch (type) {
         case Type::Text: return "text";
@@ -147,6 +147,7 @@ std::string typeName(Type type) {
         case Type::List: return "list";
         case Type::Record: return "record";
         case Type::Memory: return "memory";
+        case Type::Buffer: return "buffer";
         case Type::File: return "file";
         case Type::Connection: return "connection";
         case Type::Process: return "process";
@@ -168,6 +169,7 @@ Type parseType(const Token& token) {
     if (token.value == "listval") return Type::List;
     if (token.value == "recordval") return Type::Record;
     if (token.value == "memoryval") return Type::Memory;
+    if (token.value == "bufferval") return Type::Buffer;
     if (token.value == "fileval") return Type::File;
     if (token.value == "connectionval") return Type::Connection;
     if (token.value == "taskval") return Type::Task;
@@ -194,7 +196,7 @@ ExprPtr makeExpr(ExprKind kind, std::string value, ExprPtr left = {}, ExprPtr ri
 }
 
 struct Parameter { std::string name; Type type; };
-enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FieldSet, FieldGet, FieldDrop, FieldCount, MemoryAllocate, MemoryRead, MemoryWrite, MemoryRelease, MemoryCount, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
+enum class StmtKind { Print, Input, StorageCreate, StorageSet, StorageRead, StorageDelete, Calculate, ListCreate, ListAdd, ListGet, ListDrop, ListSort, ListFind, ListCount, FieldSet, FieldGet, FieldDrop, FieldCount, MemoryAllocate, MemoryRead, MemoryWrite, MemoryRelease, MemoryCount, BufferRead, BufferWrite, FileOpen, FileCreate, FileRead, FileWrite, FileClose, FileErase, OpenPath, RunProcess, EndProcess, AskAccess, InspectSystem, LinkUp, SendPacket, CatchPacket, LinkDown, CheckLink, StartTask, WaitTask, JoinTask, CancelTask, Attempt, RaiseFailure, ClearFailure, Condition, RepeatCount, RepeatDuring, StopCycle, SkipCycle, Function, Return, FunctionCall, Import };
 struct Statement {
     StmtKind kind;
     std::string name, action, module;
@@ -203,6 +205,7 @@ struct Statement {
     std::vector<ExprPtr> arguments;
     std::vector<Parameter> parameters;
     std::vector<Statement> body, otherwiseBody;
+    bool exported = false;
     std::size_t line = 1, column = 1;
 };
 struct Program { std::vector<Statement> statements; };
@@ -406,6 +409,20 @@ public:
             Statement s = base(StmtKind::ListCount); s.name = readName(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
         }
+        if (takeWord("readf32") || takeWord("readf64") || takeWord("readu32") || takeWord("readi64")) {
+            Statement s = base(StmtKind::BufferRead);
+            s.module = tokens_[index_ - 1].value.substr(4);
+            s.name = readName(); requireWord("at"); s.expression = readGroup();
+            requireWord("result"); requireWord("stores"); requireWord("into"); s.action = readName();
+            ensureEnd(); return s;
+        }
+        if (takeWord("writef32") || takeWord("writef64") || takeWord("writeu32") || takeWord("writei64")) {
+            Statement s = base(StmtKind::BufferWrite);
+            s.module = tokens_[index_ - 1].value.substr(5);
+            s.name = readName(); requireWord("at"); s.expression = readGroup();
+            requireWord("value"); s.arguments.push_back(readGroup());
+            ensureEnd(); return s;
+        }
         if (takeWord("allocmem")) {
             Statement s = base(StmtKind::MemoryAllocate); s.expression = readGroup(); requireWord("result");
             requireWord("stores"); requireWord("into"); s.action = readName(); ensureEnd(); return s;
@@ -573,6 +590,17 @@ public:
                 ensureEnd(); return s;
             }
             fail("expected count ... times or during value ...");
+        }
+        if (takeWord("export")) {
+            requireWord("function");
+            Statement s = base(StmtKind::Function);
+            s.exported = true;
+            s.name = readName();
+            if (s.name.empty() || !(std::isalpha(static_cast<unsigned char>(s.name[0])) || s.name[0] == '_') ||
+                !std::all_of(s.name.begin(), s.name.end(), [](unsigned char ch) { return std::isalnum(ch) || ch == '_'; }))
+                fail("exported function name must be a C identifier");
+            requireWord("inputs"); s.parameters = readParameters();
+            requireWord("returns"); s.declaredType = readType(); ensureEnd(); return s;
         }
         if (phrase({"create","function"}) || takeWord("craftproc")) {
             Statement s = base(StmtKind::Function);
@@ -852,6 +880,7 @@ struct IRFunction {
     std::vector<Parameter> parameters;
     std::set<std::string> declarations;
     std::vector<IRStatement> body;
+    bool exported = false;
 };
 struct IRProgram {
     std::set<std::string> globalDeclarations;
@@ -1063,6 +1092,18 @@ private:
             case StmtKind::MemoryCount:
                 if (requireVariable(s.name, variables, s) != Type::Memory) fail(s, "countmem requires memory storage");
                 assign(s.action, Type::Number, variables, declarations, s, true); break;
+            case StmtKind::BufferRead: {
+                if (requireVariable(s.name, variables, s) != Type::Buffer) fail(s, "typed buffer reads require bufferval storage");
+                if (!numeric(infer(s.expression, variables, s))) fail(s, "typed buffer offset must be numeric");
+                const Type resultType = (s.module == "u32" || s.module == "i64") ? Type::Number : Type::Decimal;
+                assign(s.action, resultType, variables, declarations, s, true);
+                break;
+            }
+            case StmtKind::BufferWrite:
+                if (requireVariable(s.name, variables, s) != Type::Buffer) fail(s, "typed buffer writes require bufferval storage");
+                if (!numeric(infer(s.expression, variables, s)) || !numeric(infer(s.arguments.at(0), variables, s)))
+                    fail(s, "typed buffer writes require numeric offsets and values");
+                break;
             case StmtKind::FileOpen:
             case StmtKind::FileCreate: {
                 if (infer(s.expression, variables, s) != Type::Text) fail(s, "file path must be text");
@@ -1285,6 +1326,7 @@ public:
                 const auto& info = semantic.functions.at(statement.name);
                 IRFunction function;
                 function.name = statement.name;
+                function.exported = statement.exported;
                 function.returnType = info.returnType;
                 function.parameters = info.parameters;
                 function.declarations = info.declarations;
@@ -1364,6 +1406,12 @@ public:
         std::ostringstream out;
         out << runtime();
         for (const auto& function : program_.functions) {
+            if (function.exported) {
+                (void)cAbiType(function.returnType);
+                for (const auto& parameter : function.parameters) (void)cAbiType(parameter.type);
+            }
+        }
+        for (const auto& function : program_.functions) {
             out << "static NexValue fn_" << hexName(function.name) << "(" << parameterList(function) << ");\n";
         }
         for (const auto& function : program_.functions) {
@@ -1392,9 +1440,50 @@ public:
             if (function.returnType == Type::Empty) out << "    return nv_empty();\n";
             out << "}\n";
         }
+        for (const auto& function : program_.functions) {
+            if (!function.exported) continue;
+            out << "\\nNEX_EXPORT " << cAbiType(function.returnType) << " " << function.name << "(";
+            for (std::size_t i = 0; i < function.parameters.size(); ++i) {
+                if (i) out << ", ";
+                out << cAbiType(function.parameters[i].type) << " a" << i;
+            }
+            if (function.parameters.empty()) out << "void";
+            out << ") {\\n";
+            std::ostringstream call;
+            call << "fn_" << hexName(function.name) << "(";
+            for (std::size_t i = 0; i < function.parameters.size(); ++i) {
+                if (i) call << ", ";
+                const auto type = function.parameters[i].type;
+                if (type == Type::Number) call << "nv_number((long long)a" << i << ")";
+                else if (type == Type::Decimal) call << "nv_decimal(a" << i << ")";
+                else if (type == Type::Flag) call << "nv_flag(a" << i << ")";
+                else if (type == Type::Buffer) call << "nv_buffer(a" << i << ")";
+            }
+            call << ")";
+            if (function.returnType == Type::Empty) {
+                out << "    (void)" << call.str() << ";\\n    return;\\n";
+            } else {
+                out << "    NexValue result = " << call.str() << ";\\n";
+                if (function.returnType == Type::Number) out << "    return (int64_t)nv_count(result);\\n";
+                else if (function.returnType == Type::Decimal) out << "    return nv_as_decimal(result);\\n";
+                else if (function.returnType == Type::Flag) out << "    return (int32_t)nv_truth(result);\\n";
+                else if (function.returnType == Type::Buffer) out << "    return result.buffer;\\n";
+            }
+            out << "}\\n";
+        }
         return out.str();
     }
 private:
+    static std::string cAbiType(Type type) {
+        switch (type) {
+            case Type::Number: return "int64_t";
+            case Type::Decimal: return "double";
+            case Type::Flag: return "int32_t";
+            case Type::Buffer: return "nexlang_buffer *";
+            case Type::Empty: return "void";
+            default: throw Error("exported native functions support only number, decimal, flag, bufferval and empty kinds");
+        }
+    }
     const IRProgram& program_;
     std::size_t loopId_ = 0;
     std::size_t errorScopeId_ = 0;
@@ -1410,6 +1499,11 @@ private:
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdatomic.h>
+#ifdef _WIN32
+#define NEX_EXPORT __declspec(dllexport)
+#else
+#define NEX_EXPORT __attribute__((visibility("default")))
+#endif
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -1437,7 +1531,8 @@ typedef struct NexList NexList;
 typedef struct NexRecord NexRecord;
 typedef struct NexMemory NexMemory;
 typedef struct NexTask NexTask;
-typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; NexRecord *record; FILE *file; NexSocket socket_handle; NexTask *task; NexMemory *memory; } NexValue;
+typedef struct nexlang_buffer { void *data; uint64_t byte_length; } nexlang_buffer;
+typedef struct NexValue { int kind; long long integer; double decimal; int flag; const char *text; NexList *list; NexRecord *record; FILE *file; NexSocket socket_handle; NexTask *task; NexMemory *memory; nexlang_buffer *buffer; } NexValue;
 struct NexList { size_t length; size_t capacity; NexValue *items; };
 struct NexRecord { size_t length; size_t capacity; char **keys; NexValue *values; };
 struct NexMemory { size_t length; unsigned char *data; };
@@ -1453,7 +1548,7 @@ struct NexTask {
     int joined;
 };
 static _Thread_local NexTask *nv_current_task = NULL;
-enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8, NV_RECORD = 9, NV_MEMORY = 10 };
+enum { NV_EMPTY = 0, NV_NUMBER = 1, NV_DECIMAL = 2, NV_FLAG = 3, NV_TEXT = 4, NV_LIST = 5, NV_FILE = 6, NV_CONNECTION = 7, NV_TASK = 8, NV_RECORD = 9, NV_MEMORY = 10, NV_BUFFER = 11 };
 typedef struct NexErrorFrame { jmp_buf environment; struct NexErrorFrame *previous; } NexErrorFrame;
 static NexErrorFrame *nv_active_error_frame = NULL;
 static char nv_last_error[1024] = "";
@@ -1871,6 +1966,74 @@ static long long nv_memory_count(NexValue handle) {
     if (handle.memory->length > (size_t)LLONG_MAX) nv_arithmetic_error("memory block is too large to count");
     return (long long)handle.memory->length;
 }
+static NexValue nv_buffer(nexlang_buffer *buffer) {
+    if (!buffer || (buffer->byte_length > 0 && !buffer->data)) nv_arithmetic_error("bufferval requires a valid data pointer and length");
+    NexValue value = nv_empty();
+    value.kind = NV_BUFFER;
+    value.buffer = buffer;
+    return value;
+}
+static size_t nv_buffer_offset(NexValue handle, NexValue index, size_t width) {
+    if (handle.kind != NV_BUFFER || !handle.buffer || (handle.buffer->byte_length > 0 && !handle.buffer->data))
+        nv_arithmetic_error("typed buffer command received an invalid buffer");
+    if (index.kind != NV_NUMBER && index.kind != NV_DECIMAL) nv_arithmetic_error("typed buffer offset must be numeric");
+    const double offset_value = nv_as_decimal(index);
+    if (!isfinite(offset_value) || offset_value < 0.0 || floor(offset_value) != offset_value ||
+        offset_value > (double)UINT64_MAX) nv_arithmetic_error("typed buffer offset is out of range");
+    const uint64_t offset = (uint64_t)offset_value;
+    if (offset > handle.buffer->byte_length || width > handle.buffer->byte_length - offset)
+        nv_arithmetic_error("typed buffer access exceeds the borrowed buffer length");
+    return (size_t)offset;
+}
+static NexValue nv_buffer_read_f32(NexValue handle, NexValue index) {
+    float value; const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy(&value,(const unsigned char *)handle.buffer->data+offset,sizeof(value));
+    if (!isfinite(value)) nv_arithmetic_error("readf32 encountered a non-finite value");
+    return nv_decimal((double)value);
+}
+static NexValue nv_buffer_read_f64(NexValue handle, NexValue index) {
+    double value; const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy(&value,(const unsigned char *)handle.buffer->data+offset,sizeof(value));
+    if (!isfinite(value)) nv_arithmetic_error("readf64 encountered a non-finite value");
+    return nv_decimal(value);
+}
+static NexValue nv_buffer_read_u32(NexValue handle, NexValue index) {
+    uint32_t value; const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy(&value,(const unsigned char *)handle.buffer->data+offset,sizeof(value));
+    return nv_number((long long)value);
+}
+static NexValue nv_buffer_read_i64(NexValue handle, NexValue index) {
+    int64_t value; const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy(&value,(const unsigned char *)handle.buffer->data+offset,sizeof(value));
+    return nv_number((long long)value);
+}
+static void nv_buffer_write_f32(NexValue handle, NexValue index, NexValue source) {
+    if (source.kind != NV_NUMBER && source.kind != NV_DECIMAL) nv_arithmetic_error("writef32 requires a numeric value");
+    const double number = nv_as_decimal(source);
+    if (!isfinite(number) || fabs(number) > 3.402823466e38) nv_arithmetic_error("writef32 value is outside the finite f32 range");
+    const float value = (float)number; const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy((unsigned char *)handle.buffer->data+offset,&value,sizeof(value));
+}
+static void nv_buffer_write_f64(NexValue handle, NexValue index, NexValue source) {
+    if (source.kind != NV_NUMBER && source.kind != NV_DECIMAL) nv_arithmetic_error("writef64 requires a numeric value");
+    const double value = nv_as_decimal(source);
+    if (!isfinite(value)) nv_arithmetic_error("writef64 requires a finite value");
+    const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy((unsigned char *)handle.buffer->data+offset,&value,sizeof(value));
+}
+static void nv_buffer_write_u32(NexValue handle, NexValue index, NexValue source) {
+    if (source.kind != NV_NUMBER && source.kind != NV_DECIMAL) nv_arithmetic_error("writeu32 requires a numeric value");
+    const double number = nv_as_decimal(source);
+    if (!isfinite(number) || number < 0.0 || number > 4294967295.0 || floor(number) != number)
+        nv_arithmetic_error("writeu32 requires a whole value from 0 to 4294967295");
+    const uint32_t value = (uint32_t)number; const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy((unsigned char *)handle.buffer->data+offset,&value,sizeof(value));
+}
+static void nv_buffer_write_i64(NexValue handle, NexValue index, NexValue source) {
+    if (source.kind != NV_NUMBER) nv_arithmetic_error("writei64 requires number storage");
+    const int64_t value = (int64_t)source.integer; const size_t offset = nv_buffer_offset(handle,index,sizeof(value));
+    memcpy((unsigned char *)handle.buffer->data+offset,&value,sizeof(value));
+}
 static void nv_memory_release(NexValue handle) {
     if (handle.kind != NV_MEMORY || !handle.memory) nv_arithmetic_error("releasemem received an invalid block");
     nv_release_allocation(handle.memory->data);
@@ -2213,6 +2376,22 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
                 indent(out,depth); out << "nv_memory_release(" << var(s.name) << "); " << var(s.name) << " = nv_empty();\n"; break;
             case StmtKind::MemoryCount:
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_memory_count(" << var(s.name) << "));\n"; break;
+            case StmtKind::BufferRead: {
+                static const std::map<std::string,std::string> readers = {
+                    {"f32","nv_buffer_read_f32"},{"f64","nv_buffer_read_f64"},
+                    {"u32","nv_buffer_read_u32"},{"i64","nv_buffer_read_i64"}
+                };
+                indent(out,depth); out << var(s.action) << " = " << readers.at(s.module) << "("
+                    << var(s.name) << ", " << emitExpression(s.expression,parameters) << ");\\n"; break;
+            }
+            case StmtKind::BufferWrite: {
+                static const std::map<std::string,std::string> writers = {
+                    {"f32","nv_buffer_write_f32"},{"f64","nv_buffer_write_f64"},
+                    {"u32","nv_buffer_write_u32"},{"i64","nv_buffer_write_i64"}
+                };
+                indent(out,depth); out << writers.at(s.module) << "(" << var(s.name) << ", "
+                    << emitExpression(s.expression,parameters) << ", " << emitExpression(s.arguments.at(0),parameters) << ");\\n"; break;
+            }
             case StmtKind::FileOpen:
                 indent(out,depth); out << var(s.action) << " = nv_file_open(" << emitExpression(s.expression,parameters) << ", \"r\");\n"; break;
             case StmtKind::FileCreate:
@@ -2425,12 +2604,13 @@ int main(int argc, char** argv) {
                   << "Usage: nexlangc [--check | --emit-c] source.nexl [-o output] [--cc compiler]\n"
                   << "  --check     Parse and type-check the source file\n"
                   << "  --emit-c    Write generated C backend source to -o\n"
+                  << "  --shared    Build a native shared library with exported NexLang functions\n"
                   << "  -o PATH     Output executable or generated C file\n"
                   << "  --cc PATH   Select the C compiler (default: CC environment variable or cc)\n"
                   << "  --version   Show compiler version\n";
         return 0;
     }
-    bool checkOnly = false, emitC = false;
+    bool checkOnly = false, emitC = false, sharedLibrary = false;
     std::string sourcePath, outputPath, cCompiler = "cc";
     if (const char* configuredCompiler = std::getenv("CC")) {
         if (*configuredCompiler != '\0') cCompiler = configuredCompiler;
@@ -2439,6 +2619,7 @@ int main(int argc, char** argv) {
         const std::string arg = argv[i];
         if (arg == "--check") { checkOnly = true; continue; }
         if (arg == "--emit-c") { emitC = true; continue; }
+        if (arg == "--shared") { sharedLibrary = true; continue; }
         if (arg == "--cc" && i + 1 < argc) { cCompiler = argv[++i]; continue; }
         if (arg == "-o" && i + 1 < argc) { outputPath = argv[++i]; continue; }
         if (!arg.empty() && arg[0] == '-') {
@@ -2463,6 +2644,7 @@ int main(int argc, char** argv) {
         const SemanticResult semantic = checker.check(program);
         IRLowerer lowerer;
         const IRProgram ir = lowerer.lower(program, semantic);
+        if (sharedLibrary && (checkOnly || emitC)) throw Error("--shared cannot be combined with --check or --emit-c");
         if (checkOnly) {
             std::cout << "NexLang check passed: " << sourcePath << "\n";
             return 0;
@@ -2476,8 +2658,9 @@ int main(int argc, char** argv) {
         }
         const std::string temporaryC = outputPath + ".nexlang-tmp.c";
         if (!writeFile(temporaryC,generatedC)) throw Error("cannot write temporary C file '" + temporaryC + "'");
-        const std::string command = shellQuote(cCompiler) + " -std=c11 -O2 " + shellQuote(temporaryC) +
-                                    " -lm -o " + shellQuote(outputPath);
+        const std::string compileFlags = sharedLibrary ? " -fPIC -shared " : " ";
+        const std::string command = shellQuote(cCompiler) + " -std=c11 -O2" + compileFlags + shellQuote(temporaryC) +
+                                    " -lm -pthread -o " + shellQuote(outputPath);
         #ifdef _WIN32
         const std::string fullCommand = command + " -lws2_32";
         #else
@@ -2489,7 +2672,7 @@ int main(int argc, char** argv) {
             return status == -1 ? 2 : 1;
         }
         std::remove(temporaryC.c_str());
-        std::cout << "Native executable created: " << outputPath << "\n";
+        std::cout << (sharedLibrary ? "Native shared library created: " : "Native executable created: ") << outputPath << "\n";
         return 0;
     } catch (const Error& error) {
         std::cerr << sourcePath << ":" << error.line << ":" << error.column << ": NexLang error: " << error.what() << "\n";

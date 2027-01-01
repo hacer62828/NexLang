@@ -39,6 +39,14 @@ def main() -> int:
     assert library.dme_buffer_roundtrip(ctypes.byref(short_view)) == -1
     assert bytes(short_raw) == bytes(4)
 
+    # Runtime faults must be contained at the C ABI boundary rather than
+    # exiting the host process.
+    library.dme_buffer_read_oob.argtypes = [ctypes.POINTER(NexLangBuffer)]
+    library.dme_buffer_read_oob.restype = ctypes.c_int64
+    exact_span = ctypes.create_string_buffer(8)
+    exact_view = NexLangBuffer(ctypes.cast(exact_span, ctypes.c_void_p), 8)
+    assert library.dme_buffer_read_oob(ctypes.byref(exact_view)) == -127
+
     print("NexLang native ABI exports: passed")
     print("Bounded u32 read/write through bufferval: passed")
     return 0

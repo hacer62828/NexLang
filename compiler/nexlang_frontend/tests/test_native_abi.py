@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Exercise NexLang-exported C ABI symbols and bounded buffer access."""
+from __future__ import annotations
+
+import ctypes
+import struct
+import sys
+from pathlib import Path
+
+
+class NexLangBuffer(ctypes.Structure):
+    _fields_ = [
+        ("data", ctypes.c_void_p),
+        ("byte_length", ctypes.c_uint64),
+    ]
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: test_native_abi.py /path/to/shared-library")
+
+    library = ctypes.CDLL(str(Path(sys.argv[1]).resolve()))
+    library.dme_abi_version.argtypes = []
+    library.dme_abi_version.restype = ctypes.c_int64
+    assert library.dme_abi_version() == 1
+
+    raw = ctypes.create_string_buffer(8)
+    struct.pack_into("<I", raw, 0, 0x12345678)
+    view = NexLangBuffer(ctypes.cast(raw, ctypes.c_void_p), ctypes.sizeof(raw))
+
+    library.dme_buffer_roundtrip.argtypes = [ctypes.POINTER(NexLangBuffer)]
+    library.dme_buffer_roundtrip.restype = ctypes.c_int64
+    result = library.dme_buffer_roundtrip(ctypes.byref(view))
+    assert result == 0x12345678, hex(result)
+    assert struct.unpack_from("<I", raw, 4)[0] == 0x12345679
+
+    print("NexLang native ABI exports: passed")
+    print("Bounded u32 read/write through bufferval: passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

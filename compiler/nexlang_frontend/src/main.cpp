@@ -2401,7 +2401,7 @@ static void nv_print(NexValue x) { nv_print_value(x); putchar('\n'); }
             case StmtKind::MemoryCount:
                 indent(out,depth); out << var(s.action) << " = nv_number(nv_memory_count(" << var(s.name) << "));\n"; break;
                         case StmtKind::BufferCount:
-                indent(out,depth); out << var(s.action) << " = nv_buffer_count(" << var(s.name) << ");\\n"; break;
+                indent(out,depth); out << var(s.action) << " = nv_buffer_count(" << var(s.name) << ");\n"; break;
 case StmtKind::BufferRead: {
                 static const std::map<std::string,std::string> readers = {
                     {"f32","nv_buffer_read_f32"},{"f64","nv_buffer_read_f64"},

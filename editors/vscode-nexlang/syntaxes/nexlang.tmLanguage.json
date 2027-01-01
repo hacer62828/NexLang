@@ -39,7 +39,7 @@
     },
     {
       "name": "keyword.command.nexlang",
-      "match": "\\b(?:local|entity|start|action|active|prints|create|storage|change|read|delete|check|value|greater|less|equal|than|repeat|count|times|during|function|inputs|with|values|stores|into|import|module|calculate|kind)\\b"
+      "match": "\\b(?:local|entity|start|action|active|prints|create|storage|change|read|delete|check|value|greater|less|equal|than|repeat|count|times|during|function|inputs|with|values|stores|into|import|module|calculate|kind|export|bufferval|countbuf|readf32|readf64|readu32|readi64|writef32|writef64|writeu32|writei64)\\b"
     },
     {
       "name": "storage.type.nexlang",

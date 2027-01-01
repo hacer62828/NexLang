@@ -34,6 +34,11 @@ def main() -> int:
     assert result == 0x12345678, hex(result)
     assert struct.unpack_from("<I", raw, 4)[0] == 0x12345679
 
+    short_raw = ctypes.create_string_buffer(4)
+    short_view = NexLangBuffer(ctypes.cast(short_raw, ctypes.c_void_p), ctypes.sizeof(short_raw))
+    assert library.dme_buffer_roundtrip(ctypes.byref(short_view)) == -1
+    assert bytes(short_raw) == b"\\x00" * 4
+
     print("NexLang native ABI exports: passed")
     print("Bounded u32 read/write through bufferval: passed")
     return 0
